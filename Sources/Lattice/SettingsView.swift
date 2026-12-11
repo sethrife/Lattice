@@ -54,11 +54,12 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 }
 
 struct GeneralSettings: View {
-    @AppStorage("confirmDelete") private var confirmDelete = true
-
     var body: some View {
-        Section("Items") {
-            Toggle("Ask before deleting items", isOn: $confirmDelete)
+        Section("Vault") {
+            LabeledContent("Folder", value: "Sample data (prototype)")
+            Button("Change Vault…") {}
+                .disabled(true)
+                .help("Choosing a vault arrives in M3")
         }
     }
 }

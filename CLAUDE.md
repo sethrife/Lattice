@@ -1,29 +1,26 @@
 # Lattice
 
-A native macOS app in SwiftUI. It runs on this Mac only, with a local
-SwiftData database and no server.
+A native macOS app (SwiftUI, macOS 26+) for work notes, links, and files, stored as plain files in a vault folder.
+Spec: `docs/superpowers/specs/2026-12-11-lattice-design.md`. Roadmap: `docs/superpowers/plans/2026-12-11-lattice-roadmap.md`.
+**M1 status:** prototype on in-memory sample data (`SampleVault.swift`); nothing is written to disk.
 
 ## Layout
 
-- `Sources/Lattice/` the app. `App.swift` has the window, menus, and the database location.
-- `Sources/LatticeKit/` rules and data logic with no SwiftUI. Tests in `Tests/LatticeKitTests/`.
+- `Sources/Lattice/` the app. `App.swift` has the window and menus; `Models.swift` has `AppModel`.
+- `Sources/LatticeKit/` value types and logic with no SwiftUI. Tests in `Tests/LatticeKitTests/`.
 - `Package.swift` a Swift package. There is no Xcode project.
-- `build.sh` builds, signs, and installs `~/Applications/Lattice.app`.
-- `Icon/AppIcon.icon` the app icon, an Icon Composer file (JSON plus SVG layers). `build.sh` compiles it with `tools/make_icon.sh`; `tools/icon_review.sh` renders every look into one PNG.
-- `docs/` the brief, the screen index, and the user stories, when they exist.
+- `build.sh` builds, signs, and installs `~/Applications/Lattice.app`. `scripts/release.sh` makes the release zip.
+- `Icon/AppIcon.icon` the app icon (Icon Composer). `tools/icon_review.sh` renders every look.
+- `docs/design/LOOK-AND-FEEL.md` the signed-off look. Don't change what it fixes without asking the user.
 
 ## Build and check
 
-- Build and install: `./build.sh`. Add `--open` to restart the app with the new build. The build shows warnings; fix them.
+- Build and install: `./build.sh`. Add `--open` to restart the app with the new build. Fix every warning.
 - Unit tests: `swift test --scratch-path ~/Library/Developer/Lattice/test-build`.
-- Self-test (the app's real functions on a /tmp store): `tools/selftest.sh`. Exit 0 when every check passes. Add a check for every story with logic in `SelfTest.swift`.
-- After every UI change, take snapshots with sample data and look at them: `tools/snap.sh`.
-  It writes `/tmp/Lattice-shots/<page>-light.png` and `-dark.png` for every sidebar page, and `settings-<tab>-light.png` and `-dark.png` for every Settings tab, then quits. `APP_SNAPSHOT_PAGES=all,settings tools/snap.sh` limits the pages.
-  For a panel, sheet, or popover, add a capture to `Snapshot.swift` like the Settings loop.
-- Snapshots, seed data, and the self-test refuse to run without `APP_STORE` in /tmp.
-- Never test against the real database in `~/Library/Application Support/Lattice/`.
-- Then check the grid: `tools/grid-lint.sh` and `swift tools/check-layout.swift /tmp/Lattice-shots/*-layout.json`. Both print PASS.
-- A change is done when the build has no errors, the grid checks pass, and you looked at the light and dark snapshots.
+- Self-test: `tools/selftest.sh`. Exit 0 when every check passes. Add a check to `SelfTest.swift` for new model logic.
+- After every UI change: `tools/snap.sh`, then look at `/tmp/Lattice-shots/<screen>-light.png` and `-dark.png`. Add a `PrototypeScreen` case for a new screen.
+- Grid: `tools/grid-lint.sh` and `swift tools/check-layout.swift /tmp/Lattice-shots/*-layout.json`. Both print PASS.
+- A change is done when the build has no errors or warnings, tests, self-test, and grid checks pass, and you looked at the light and dark snapshots.
 
 ## Design rules
 

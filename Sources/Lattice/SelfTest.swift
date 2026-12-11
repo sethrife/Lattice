@@ -1,12 +1,9 @@
 import AppKit
-import SwiftData
 import LatticeKit
 
-/// Self-test for agents: runs the app's real functions on a test store,
+/// Self-test for agents: runs AppModel's real functions on sample data,
 /// prints PASS or FAIL per check, and quits with exit code 0 or 1.
-///   APP_STORE=/tmp/Lattice-self.store ~/Applications/Lattice.app/Contents/MacOS/Lattice --selftest
-/// (tools/selftest.sh does this.) Add a check for every story with logic.
-@MainActor
+///   ~/Applications/Lattice.app/Contents/MacOS/Lattice --selftest   (tools/selftest.sh)
 enum SelfTest {
     static var requested: Bool { CommandLine.arguments.contains("--selftest") }
     /// Read by AppDelegate.applicationWillTerminate.
@@ -18,29 +15,49 @@ enum SelfTest {
         guard requested else { return }
         // Print each line at once, so a crash keeps the lines before it.
         setvbuf(stdout, nil, _IOLBF, 0)
-        guard Store.isOverridden else {
-            print("SELFTEST refused: set APP_STORE to a file in /tmp")
-            finish(code: 1)
-            return
-        }
         Task {
             try? await Task.sleep(for: .seconds(0.5))
-            let context = model.container.mainContext
-            func items() -> [Item] { (try? context.fetch(FetchDescriptor<Item>())) ?? [] }
+            model.load(SampleVault.topics)
+            check("the sample vault has four topics", model.topics.map(\.name) == ["Lattice", "Onboarding", "Team", "Ideas"])
+            check("the first topic starts expanded", model.isExpanded("Lattice"))
+            model.toggle("Lattice")
+            check("toggling collapses a topic", !model.isExpanded("Lattice"))
 
-            let before = items().count
-            model.addItem()
-            check("New Item adds one item", items().count == before + 1)
-            check("the new item is selected", model.selection != nil)
-
-            if let item = items().first(where: { $0.id == model.selection }) {
-                item.isStarred.toggle()
-                check("starring an item marks it starred", item.isStarred)
-                context.delete(item)
-                try? context.save()
-                check("deleting the item removes it", items().count == before)
+            if let dev = model.tileID(titled: "Dev", kind: .links, in: "Lattice") {
+                model.deleteTile(dev, kind: .links, in: "Lattice")
+                check("deleting a link removes its tile", model.tileID(titled: "Dev", kind: .links, in: "Lattice") == nil)
+                check("a deleted link goes to Recently Deleted", model.recentlyDeleted.first?.removed.tile.title == "Dev")
+                model.restore(Set(model.recentlyDeleted.map(\.id)))
+                let environments = model.topic("Lattice")?.links.sections.first { $0.title == "Environments" }
+                check("restoring puts the link back in its section", environments?.tiles.last?.title == "Dev")
+                check("restoring empties Recently Deleted", model.recentlyDeleted.isEmpty)
+            } else {
+                check("the sample has a Dev link", false)
             }
-            check("titles are cleaned", ItemTitle.clean("  Buy   milk ") == "Buy milk")
+
+            if let runbook = model.tileID(titled: "Runbook", kind: .files, in: "Lattice") {
+                model.deleteTile(runbook, kind: .files, in: "Lattice")
+                check("a deleted copied file skips Recently Deleted", model.recentlyDeleted.isEmpty)
+            } else {
+                check("the sample has a Runbook file", false)
+            }
+
+            if let prod = model.tileID(titled: "Prod", kind: .links, in: "Lattice"),
+               var tile = model.topic("Lattice")?.links.tile(id: prod) {
+                tile.color = .named(.purple)
+                model.updateTile(tile, kind: .links, in: "Lattice")
+                check("editing a tile changes its color", model.topic("Lattice")?.links.tile(id: prod)?.color == .named(.purple))
+            } else {
+                check("the sample has a Prod link", false)
+            }
+
+            if let hit = QuickSearch.search("first-week", in: model.topics).first {
+                model.open(hit)
+                check("opening a search result selects the note", model.selection == .note("Onboarding", "first-week.md"))
+                check("opening a search result expands its topic", model.isExpanded("Onboarding"))
+            } else {
+                check("search finds first-week", false)
+            }
 
             print(failures == 0 ? "SELFTEST PASS \(count) checks" : "SELFTEST FAIL \(failures) of \(count) checks")
             finish(code: failures == 0 ? 0 : 1)

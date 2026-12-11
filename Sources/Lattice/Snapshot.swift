@@ -1,24 +1,69 @@
 import AppKit
 import IOKit.pwr_mgt
 import SwiftUI
+import LatticeKit
 
-/// Screenshot mode for agents.
-///   APP_STORE=/tmp/test.store APP_SNAPSHOT=/tmp/shots ~/Applications/Lattice.app/Contents/MacOS/Lattice
-/// writes <page>-light.png and <page>-dark.png for every sidebar page, and
-/// settings-<tab>-light.png and settings-<tab>-dark.png for every Settings tab, then quits.
-/// Each PNG gets a <page>-<mode>-layout.json with the grid probes (tools/check-layout.swift).
-/// APP_SNAPSHOT_PAGES=all,starred limits the pages. Add "settings" to include Settings.
-/// Add APP_ACCENT=<id> to see the pages in another accent.
+/// Every screen the look-and-feel review covers. Snapshot mode walks through each.
+enum PrototypeScreen: String, CaseIterable {
+    case welcome
+    case links
+    case linksSmall = "links-small"
+    case linksLarge = "links-large"
+    case files
+    case note
+    case search
+    case editor
+    case recentlyDeleted = "recently-deleted"
+    case empty
+
+    /// Puts the model into this screen's state, starting from fresh sample data.
+    func apply(to model: AppModel) {
+        model.load(SampleVault.topics)
+        switch self {
+        case .welcome:
+            model.showsWelcome = true
+        case .links:
+            break
+        case .linksSmall:
+            model.setDefaultSize(.small, for: .links, in: "Lattice")
+        case .linksLarge:
+            model.setDefaultSize(.large, for: .links, in: "Lattice")
+        case .files:
+            model.selection = .files("Lattice")
+        case .note:
+            model.selection = .note("Lattice", "deploy-steps.md")
+        case .search:
+            model.isSearchPresented = true
+            model.searchQuery = "deploy"
+        case .editor:
+            model.editingTileID = model.tileID(titled: "Prod", kind: .links, in: "Lattice")
+        case .recentlyDeleted:
+            for title in ["Dev", "Spec"] {
+                if let id = model.tileID(titled: title, kind: .links, in: "Lattice") {
+                    model.deleteTile(id, kind: .links, in: "Lattice")
+                }
+            }
+            model.selection = .recentlyDeleted
+        case .empty:
+            model.setExpanded("Ideas", true)
+            model.selection = .links("Ideas")
+        }
+    }
+}
+
+/// Screenshot mode for agents and the look-and-feel review.
+///   APP_SNAPSHOT=/tmp/Lattice-shots ~/Applications/Lattice.app/Contents/MacOS/Lattice   (tools/snap.sh)
+/// writes <screen>-light.png and <screen>-dark.png for every PrototypeScreen, the
+/// tile editor popover as editor-popover-<mode>.png, and settings-<tab>-<mode>.png, then quits.
+/// APP_SNAPSHOT_PAGES=links,files limits the screens. Add "settings" to include Settings.
 enum Snapshot {
+    static var isRequested: Bool {
+        !(ProcessInfo.processInfo.environment["APP_SNAPSHOT"] ?? "").isEmpty
+    }
+
     static func runIfRequested(model: AppModel, openSettings: OpenSettingsAction) {
         let env = ProcessInfo.processInfo.environment
         guard let dir = env["APP_SNAPSHOT"], !dir.isEmpty else { return }
-        // Snapshots never run against the real database.
-        guard Store.isOverridden else {
-            print("SNAPSHOT refused: set APP_STORE to a file in /tmp")
-            NSApp.terminate(nil)
-            return
-        }
         let only = env["APP_SNAPSHOT_PAGES"].map { Set($0.split(separator: ",").map(String.init)) }
         Task {
             // A sleeping display gives screencapture nothing. Declaring user
@@ -32,12 +77,17 @@ enum Snapshot {
             try? await Task.sleep(for: .seconds(1.5))
             for mode in ["light", "dark"] {
                 NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
-                for page in SidebarItem.allCases where only?.contains(page.rawValue) ?? true {
-                    model.sidebar = page
+                for screen in PrototypeScreen.allCases where only?.contains(screen.rawValue) ?? true {
+                    screen.apply(to: model)
                     try? await Task.sleep(for: .seconds(0.8))
-                    capture(to: "\(dir)/\(page.rawValue)-\(mode).png")
+                    capture(to: "\(dir)/\(screen.rawValue)-\(mode).png")
+                    if screen == .editor {
+                        let popover = NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
+                        if let popover { capture(to: "\(dir)/editor-popover-\(mode).png", window: popover) }
+                    }
                 }
             }
+            model.load(SampleVault.topics)
             if only == nil || only?.contains("settings") == true {
                 let main = NSApp.windows.first { $0.canBecomeMain && !$0.isSheet }
                 openSettings()
@@ -65,20 +115,16 @@ enum Snapshot {
     /// Without it, falls back to drawing the view hierarchy, which leaves
     /// sidebars and glass blank.
     private static func capture(to path: String, window: NSWindow? = nil) {
-        // Another app can hide this one while snapshots run (computer use hides
-        // apps it does not control). Hidden windows cannot be captured.
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         guard let window = window ?? NSApp.windows.first(where: { $0.canBecomeMain && !$0.isSheet }) else {
             print("SNAPSHOT no window")
             return
         }
-        // Active, like a window someone is using: real accent colors and focus rings.
         NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
         let size = window.contentView?.bounds.size ?? .zero
         GridProbes.shared.write(to: path.replacingOccurrences(of: ".png", with: "-layout.json"), window: size)
         try? FileManager.default.removeItem(atPath: path)
-        // The first capture of a run sometimes misses the window. Try three times.
         for _ in 1...3 {
             let shot = Process()
             shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
