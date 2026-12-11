@@ -5,23 +5,24 @@
 
 ## 1. Purpose
 
-Lattice is a personal macOS app for organizing work notes (Markdown) and bookmarks (links), used on a work Mac where Obsidian is blocked. It runs as a downloadable app from any folder without admin rights. All data is plain files in a user-chosen folder (the "vault"), so it stays readable in Obsidian or any text editor.
+Lattice is a personal macOS app for organizing work notes (Markdown), bookmarks (links), and documents (files), used on a work Mac where Obsidian is blocked. It runs as a downloadable app from any folder without admin rights. All data is plain files in a user-chosen folder (the "vault"), so it stays readable in Obsidian or any text editor.
 
 ## 2. Constraints
 
 - **Platform:** macOS 26 and later only (work Mac runs 26.7.3). Apple Silicon and Intel (universal build).
 - **No admin rights:** the app must run from any folder (e.g. `~/Apps/`), with no installer, no privileged helpers, and no system extensions.
 - **Offline-first:** no network calls except fetching link titles and favicons. The editor is bundled; nothing is loaded from a CDN.
+- **Not sandboxed:** distributed outside the App Store, so it can open files anywhere the user can (needed for linked files).
 - **No lock-in:** files on disk are the only source of truth. The `.lattice/` folder only holds caches and UI state and can be deleted safely.
 
 ## 3. Scope
 
 ### In scope (v1)
 
-1. **Vault:** on first launch, the user picks a folder; Lattice remembers it (security-scoped bookmark). Settings has "Change vault…".
+1. **Vault:** on first launch, the user picks a folder; Lattice remembers it (a file bookmark, so it survives the folder being renamed or moved). Settings has "Change vault…".
 2. **Topics:** each top-level folder in the vault is a topic. The list is flat. Create, rename, delete (moves the folder to the Trash after confirmation), and drag to reorder (order stored in `.lattice/state.json`; new topics are added at the end).
-3. **Notes:** each `.md` file in a topic folder (except `_links.md`) is a note, belonging to exactly one topic. Create, rename, delete (to the Trash), drag to reorder within a topic, and drag onto another topic to move it. Note order per topic is stored in `.lattice/state.json`. New notes, and notes created outside the app, are added at the end. Notes that have never been ordered appear in name order.
-4. **Sidebar:** an expandable tree. Each topic expands to show a pinned **📌 Links** item, then its notes in their saved order. Selecting an item shows it in the right-hand pane. It's a two-pane window.
+3. **Notes:** each `.md` file in a topic folder (except `_links.md` and `_files.md`) is a note, belonging to exactly one topic. Create, rename, delete (to the Trash), drag to reorder within a topic, and drag onto another topic to move it. Note order per topic is stored in `.lattice/state.json`. New notes, and notes created outside the app, are added at the end. Notes that have never been ordered appear in name order.
+4. **Sidebar:** an expandable tree. Each topic expands to show two pinned items, **📌 Links** and **📁 Files**, then its notes in their saved order. Selecting an item shows it in the right-hand pane. It's a two-pane window.
 5. **Editor:** CodeMirror 6 with live formatting (Obsidian-style: Markdown symbols are hidden or dimmed outside the cursor's line). Supports:
    - Code blocks with syntax highlighting
    - Clickable checklists (`- [ ]` / `- [x]`)
@@ -35,9 +36,17 @@ Lattice is a personal macOS app for organizing work notes (Markdown) and bookmar
    - Clicking a tile opens the URL in the default browser. A context menu offers Edit, Copy URL, Delete.
    - Drag to reorder within or between sections, and add, rename, delete, and reorder sections.
    - Adding a link: paste or type a URL → title and favicon fetched automatically; the user can edit them.
-7. **Global search (⌘K):** one panel that searches note titles, note bodies, link titles, and link URLs across all topics. Results are grouped by type, navigated with the arrow keys, and Enter opens the note, or opens the link's tile grid with that tile highlighted. ⌘Enter on a link result opens the URL directly.
-8. **External changes:** edits made in other apps are picked up live (see §6).
-9. **Releases:** a script builds a universal `Lattice.app`, signs it (ad-hoc by default; Developer ID + notarization if configured), zips it, and publishes it as a GitHub Release.
+7. **Files:** each topic has one `_files.md` file, shown as a tile grid that works like Links (sections, drag to reorder, the same tile properties). Format in §5.1.
+   - **Adding:** drag files onto the grid, or "Add file…". Files up to 50 MB are **copied** into `<Topic>/files/`; the original is untouched. For a file over 50 MB, Lattice asks: **Copy into vault** or **Link to original**.
+   - **Linked files** point to the original location and show a small link badge. Lattice keeps a macOS bookmark for each so it can still find the file if it's moved, and updates the path in `_files.md` when that happens.
+   - **Tile icon:** a Quick Look thumbnail (e.g. the first page of a PDF or Word document) by default; the icon can be overridden like a link's.
+   - **Click** opens the file in its default app. **Space** shows a Quick Look preview.
+   - **Context menu:** Edit, Show in Finder, Replace with newer version… (copied files only), Rename, Delete. Delete moves a copied file to the Trash; for a linked file it only removes the tile.
+   - **Files added outside the app:** files placed in `files/` that `_files.md` doesn't list appear in the unnamed top section, and are added to `_files.md` the next time Lattice writes it.
+   - **Name collisions:** a second `runbook.pdf` is stored as `runbook 2.pdf`.
+8. **Global search (⌘K):** one panel that searches note titles, note bodies, link titles, link URLs, and file titles and filenames across all topics. Results are grouped by type, navigated with the arrow keys, and Enter opens the note, or opens the link's or file's tile grid with that tile highlighted. ⌘Enter on a link or file result opens it directly.
+9. **External changes:** edits made in other apps are picked up live (see §6).
+10. **Releases:** a script builds a universal `Lattice.app`, signs it (ad-hoc by default; Developer ID + notarization if configured), zips it, and publishes it as a GitHub Release.
 
 ### Out of scope (v1)
 
@@ -49,6 +58,10 @@ Nested topics; notes in more than one topic; a quick-capture global hotkey; filt
 MyVault/
   Lattice/                  ← topic
     _links.md               ← Links grid for this topic
+    _files.md               ← Files grid for this topic
+    files/                  ← copied files
+      runbook.pdf
+      Q4 roadmap.docx
     deploy-steps.md         ← note
     assets/                 ← images pasted into this topic's notes
       2026-12-11-143022.png
@@ -57,13 +70,15 @@ MyVault/
   .lattice/                 ← app-managed, safe to delete
     state.json              ← topic order, note order per topic, expanded topics, window state
     favicons/               ← cached favicons, keyed by host
+    thumbnails/             ← cached Quick Look thumbnails
+    bookmarks.json          ← macOS bookmarks for linked files, keyed by path
     icons/                  ← user-supplied custom tile images
 ```
 
 Rules:
-- Folders whose names start with `.`, and `assets/` folders, are not topics or notes.
-- `_links.md` is created lazily the first time a link is added to a topic. Until then, 📌 Links shows an empty grid with an "Add link" prompt.
-- Files that aren't Markdown inside a topic folder (other than `assets/`) are ignored by the UI and left untouched.
+- Folders whose names start with `.`, and `assets/` and `files/` folders, are not topics or notes.
+- `_links.md` and `_files.md` are created lazily the first time a link or file is added to a topic. Until then, the grid is empty with an "Add link" / "Add file" prompt.
+- Files that aren't Markdown directly inside a topic folder are ignored by the UI and left untouched. (Only files in `files/` become file tiles.)
 
 ## 5. `_links.md` format
 
@@ -92,6 +107,26 @@ tileSize: medium
 - **Lines that don't parse** (plain text, a bare URL, other Markdown) are kept in their position. A bare URL line or a `- <url>` line is shown as a tile titled with its host. Any other line is kept in the file but not shown.
 - **Round-trip guarantee:** reading and then writing a file Lattice didn't change gives identical bytes. Edits rewrite only the lines affected.
 
+### 5.1 `_files.md` format
+
+The same format and rules as `_links.md`, with frontmatter `lattice: files`. The link target is either a relative path into `files/` (copied) or a `file://` URL (linked):
+
+```markdown
+---
+lattice: files
+tileSize: medium
+---
+
+## Runbooks
+- [Runbook](files/runbook.pdf) <!-- lattice: color=red desc="on-call" -->
+
+## Planning
+- [Q4 roadmap](files/Q4%20roadmap.docx)
+- [All-hands recording](file:///Users/me/Movies/all-hands.mov) <!-- lattice: linked -->
+```
+
+- `linked` is a key with no value that marks a linked file. Paths are URL-encoded, so Obsidian treats copied files as working attachment links.
+
 ## 6. Architecture
 
 Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosting a bundled CodeMirror 6 editor.
@@ -100,17 +135,19 @@ Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosti
 |---|---|---|
 | **VaultStore** | Single owner of disk I/O: lists topics and notes (applying saved order from `state.json`, which it updates when items are renamed, moved, or deleted); create, rename, move, trash; read and write file contents. Publishes the vault model to the UI. Holds the paths it wrote recently so the watcher can ignore them. | FileManager |
 | **FileWatcher** | FSEvents stream on the vault root; debounces and tells VaultStore which paths changed. | FSEvents |
-| **LinksFile** | Pure parser/serializer for `_links.md` (§5). No I/O. | Nothing |
+| **TileFile** | Pure parser/serializer for `_links.md` and `_files.md` (§5, §5.1). No I/O. | Nothing |
+| **FileTileService** | Adds files (copy, or link over 50 MB after asking), replaces copies, resolves linked files through bookmarks and repairs moved paths, generates and caches Quick Look thumbnails, and opens files or shows Quick Look. | VaultStore, QuickLook, bookmarks |
 | **FaviconService** | For a URL: fetches the HTML `<title>` and favicon (`<link rel=icon>`, then `/favicon.ico`), resizes, and caches in `.lattice/favicons/<host>.png`. Times out after 5 s. On failure: a letter icon, with retry on the next launch. | URLSession, cache dir |
 | **EditorBridge** | Hosts `WKWebView`, loads the bundled editor from the app bundle, and passes messages: `load(text, noteId)`, `changed(text)`, `openWikiLink(title)`, `pasteImage(data) → relativePath`, `noteTitles()` for autocomplete. | WebKit, VaultStore |
 | **Editor (JS)** | CodeMirror 6 + live-preview, language highlighting, checklist, table, image, and wiki-link extensions. Built with a JS bundler from `editor/` in the repo into one file copied into the app bundle. | Build time only |
-| **SearchIndex** | In-memory index (lower-cased tokens + substring fallback) of note titles and bodies and link titles and URLs. Built at launch; updated on VaultStore changes. | VaultStore |
-| **UI** | Sidebar tree, note pane, Links grid, tile editor popover, ⌘K search panel, settings, onboarding (pick vault). | All of the above |
+| **SearchIndex** | In-memory index (lower-cased tokens + substring fallback) of note titles and bodies, link titles and URLs, and file titles and filenames. Built at launch; updated on VaultStore changes. | VaultStore |
+| **UI** | Sidebar tree, note pane, Links and Files grids, tile editor popover, ⌘K search panel, settings, onboarding (pick vault). | All of the above |
 
 ### Data flow
 
 - **Typing:** Editor → `changed` → EditorBridge → VaultStore writes (debounced) → SearchIndex updates.
-- **Tile edit:** UI → LinksFile updates the model and serializes → VaultStore writes `_links.md`.
+- **Tile edit:** UI → TileFile updates the model and serializes → VaultStore writes `_links.md` or `_files.md`.
+- **Add file:** drop → FileTileService checks the size (asks if over 50 MB) → copies into `files/` or records a bookmark → TileFile adds the tile → VaultStore writes `_files.md`.
 - **Outside edit:** FileWatcher → VaultStore reloads the changed paths → UI and SearchIndex refresh. If the changed file is the open note:
   - no unsaved changes → reload the editor in place, keeping the cursor where possible;
   - unsaved changes → keep the in-app version, save it, and write the outside version to `<name> (conflict).md` alongside, with a banner saying so.
@@ -120,17 +157,19 @@ Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosti
 - **Vault missing or unreadable:** a "Locate vault…" screen. Lattice never silently creates a new vault.
 - **Write failure:** a persistent banner naming the file. Content stays in memory and the write is retried on the next change or via a "Retry" button.
 - **Favicon/title fetch failure:** a letter icon on the tile color (gray by default); the tile works normally.
-- **Malformed `_links.md`:** handled by the preserve rules in §5; never data loss.
+- **Malformed `_links.md` / `_files.md`:** handled by the preserve rules in §5; never data loss.
+- **Missing file:** if a copied file was deleted outside the app, or a linked file can't be found even through its bookmark, the tile shows "missing" with **Locate…** (linked) or **Remove** (both).
+- **Copy failure** (disk full, unreadable file): nothing is added and an error names the file.
 - **Deletes:** always to the macOS Trash (`FileManager.trashItem`).
 - **Name collisions:** a " 2" (" 3", …) suffix is added. Characters invalid in file names (`/`, `:`) are replaced with `-`, and the UI says what changed.
 - **Editor web view crash:** reload the editor with the last saved text and show a banner.
 
 ## 8. Testing
 
-- **Unit tests (Swift Testing):** LinksFile (parse, serialize, byte-identical round-trip, preserving unknown keys and lines, edge cases), VaultStore against temporary folders (create, rename, move, trash, collisions), SearchIndex, FileWatcher's self-write suppression.
+- **Unit tests (Swift Testing):** TileFile (parse, serialize, byte-identical round-trip, preserving unknown keys and lines, edge cases), VaultStore against temporary folders (create, rename, move, trash, collisions), FileTileService (copy vs. link at the 50 MB threshold, collisions, finding a moved linked file), SearchIndex, FileWatcher's self-write suppression.
 - **Editor tests (JS):** checklist toggling, wiki-link autocomplete, and image paste message shape.
 - **Snapshot checks:** each screen in light and dark mode, rendered from a sample vault after UI changes.
-- **Sample vault:** `SampleVault/` in the repo with realistic topics, notes, images, wiki-links, and `_links.md` files (including malformed lines).
+- **Sample vault:** `SampleVault/` in the repo with realistic topics, notes, images, wiki-links, `_links.md` and `_files.md` files (including malformed lines), and sample PDF/DOCX files.
 
 ## 9. Distribution
 
