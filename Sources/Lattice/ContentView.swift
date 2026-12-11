@@ -26,9 +26,9 @@ struct DetailView: View {
     var body: some View {
         switch model.selection {
         case .links(let id)?:
-            Text("Links for \(id)")
+            board(id, .links)
         case .files(let id)?:
-            Text("Files for \(id)")
+            board(id, .files)
         case .note(let topicID, let noteID)?:
             Text("Note \(noteID) in \(topicID)")
         case .recentlyDeleted?:
@@ -37,5 +37,18 @@ struct DetailView: View {
             ContentUnavailableView("Choose a Topic", systemImage: "sidebar.left",
                                    description: Text("Open a topic in the sidebar to see its links, files, and notes."))
         }
+    }
+
+    @ViewBuilder
+    private func board(_ id: Topic.ID, _ kind: BoardKind) -> some View {
+        if let topic = model.topic(id) {
+            TileBoardView(topic: topic, kind: kind)
+        } else {
+            missing
+        }
+    }
+
+    private var missing: some View {
+        ContentUnavailableView("Not Found", systemImage: "questionmark.folder")
     }
 }
