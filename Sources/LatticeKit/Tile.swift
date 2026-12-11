@@ -98,9 +98,11 @@ public struct Tile: Identifiable, Hashable, Sendable {
     public var size: TileSize?
     public var icon: TileIcon
     public var desc: String?
+    /// Attributes Lattice doesn't understand, kept verbatim (e.g. `pinned=yes`), so writing never drops them.
+    public var extras: [String]
 
     public init(id: UUID = UUID(), title: String, target: TileTarget, color: TileColor? = nil,
-                size: TileSize? = nil, icon: TileIcon = .auto, desc: String? = nil) {
+                size: TileSize? = nil, icon: TileIcon = .auto, desc: String? = nil, extras: [String] = []) {
         self.id = id
         self.title = title
         self.target = target
@@ -108,6 +110,7 @@ public struct Tile: Identifiable, Hashable, Sendable {
         self.size = size
         self.icon = icon
         self.desc = desc
+        self.extras = extras
     }
 
     /// The title, or the subtitle when the title is blank.
