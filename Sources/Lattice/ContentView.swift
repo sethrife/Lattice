@@ -6,16 +6,23 @@ struct ContentView: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
+        Group {
+            if model.showsWelcome { WelcomeView() } else { main }
+        }
+        .task {
+            SelfTest.runIfRequested(model: model)
+            Snapshot.runIfRequested(model: model, openSettings: openSettings)
+        }
+    }
+
+    private var main: some View {
         NavigationSplitView {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
         } detail: {
             DetailView()
         }
-        .task {
-            SelfTest.runIfRequested(model: model)
-            Snapshot.runIfRequested(model: model, openSettings: openSettings)
-        }
+        .overlay { if model.isSearchPresented { SearchPanel() } }
     }
 }
 
@@ -30,9 +37,13 @@ struct DetailView: View {
         case .files(let id)?:
             board(id, .files)
         case .note(let topicID, let noteID)?:
-            Text("Note \(noteID) in \(topicID)")
+            if let topic = model.topic(topicID), let note = topic.notes.first(where: { $0.id == noteID }) {
+                NoteMockView(topic: topic, note: note)
+            } else {
+                missing
+            }
         case .recentlyDeleted?:
-            Text("Recently Deleted")
+            RecentlyDeletedView()
         case nil:
             ContentUnavailableView("Choose a Topic", systemImage: "sidebar.left",
                                    description: Text("Open a topic in the sidebar to see its links, files, and notes."))

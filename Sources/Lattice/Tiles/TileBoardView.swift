@@ -61,6 +61,14 @@ struct TileBoardView: View {
             Divider()
             Button("Delete", role: .destructive) { model.deleteTile(tile.id, kind: kind, in: topic.id) }
         }
+        .popover(isPresented: editingBinding(tile.id), arrowEdge: .bottom) {
+            TileEditor(draft: tile, kind: kind, topicID: topic.id)
+        }
+    }
+
+    private func editingBinding(_ id: Tile.ID) -> Binding<Bool> {
+        Binding(get: { model.editingTileID == id },
+                set: { if !$0, model.editingTileID == id { model.editingTileID = nil } })
     }
 
     @ToolbarContentBuilder
