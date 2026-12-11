@@ -203,3 +203,10 @@ Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosti
 ## 10. Future (not v1)
 
 Nested topics; quick-capture hotkey; filtering within a topic; recent/pinned notes; auto-update (Sparkle, needs Developer ID); multiple topics per note; three-pane layout option.
+
+### AI features (next major version)
+
+Actions like "Summarize this file", "Summarize this note", or "Ask about this topic". Notes for when this is designed:
+- **Where inference runs matters for work data.** Options include on-device models (Apple's Foundation Models framework on macOS 26: no network, nothing leaves the Mac) or a cloud model such as Claude (stronger results, but content is sent off the machine, so it may need employer approval and an API key). Decide per company policy; possibly support both.
+- **Text extraction** will be needed for file tiles: PDFKit for PDFs, plus a converter for Word documents.
+- **v1 doesn't need to change for this:** VaultStore already gives access to note and file contents, and actions can be added to the existing context menus and ⌘K panel.
