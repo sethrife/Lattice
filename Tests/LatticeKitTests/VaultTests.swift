@@ -118,7 +118,8 @@ private func sampleVault() throws -> (vault: Vault, root: URL, trash: URL) {
     let own = root.appending(path: "Lattice/hi.md").path
     let other = root.appending(path: "Lattice/other.md").path
     let paths = [own, other, root.appending(path: ".lattice/state.json").path,
-                 root.appending(path: "Lattice/.hi.md.tmp").path, "/elsewhere/x.md"]
+                 root.appending(path: "Lattice/.hi.md.tmp").path, "/elsewhere/x.md",
+                 root.appending(path: "Lattice/other.md.sb-22abc5fb-UNqPHy").path]
     #expect(vault.externalChanges(paths) == [other])
     #expect(vault.externalChanges(paths, now: .now.addingTimeInterval(5)).contains(own))
 }

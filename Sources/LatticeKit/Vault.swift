@@ -33,7 +33,7 @@ public final class Vault {
 
     /// `trash` defaults to the macOS Trash; tests pass their own.
     public init(root: URL, trash: Trash? = nil) {
-        let resolved = root.resolvingSymlinksInPath().standardizedFileURL
+        let resolved = Self.canonical(root)
         self.root = resolved
         self.trash = trash ?? { url in
             var result: NSURL?
@@ -224,7 +224,7 @@ public final class Vault {
     // MARK: - Changes from outside
 
     /// The FileWatcher paths that are real outside changes: inside the vault, not
-    /// hidden (`.lattice/`, temporary files), and not written by Lattice in the last 2 s.
+    /// hidden (`.lattice/`), not an atomic-save temporary file, and not written by Lattice in the last 2 s.
     public func externalChanges(_ paths: [String], now: Date = .now) -> [String] {
         recentWrites = recentWrites.filter { now.timeIntervalSince($0.value) < Self.ownWriteWindow }
         let prefix = root.path + "/"
@@ -232,6 +232,8 @@ public final class Vault {
             guard path.hasPrefix(prefix) else { return false }
             let relative = path.dropFirst(prefix.count)
             guard !relative.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { return false }
+            // Atomic saves write a short-lived "name.sb-xxxxxxxx-XXXXXX" file next to the real one.
+            guard relative.split(separator: "/").last?.contains(#/\.sb-[0-9a-f]+-\w+$/#) != true else { return false }
             return recentWrites[path] == nil
         }
     }
@@ -251,13 +253,21 @@ public final class Vault {
     }
 
     private func recordWrite(_ url: URL) {
-        recentWrites[url.standardizedFileURL.path] = .now
+        recentWrites[url.path] = .now  // built from the canonical root; standardizing would strip /private
     }
 
     private func saveState() throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try write(try encoder.encode(state), to: stateURL)
+    }
+
+    /// The real path (symlinks resolved, `/private` kept), matching the paths FSEvents reports.
+    /// `URL.resolvingSymlinksInPath()` strips `/private`, so it can't be used here.
+    public nonisolated static func canonical(_ url: URL) -> URL {
+        guard let real = realpath(url.path, nil) else { return url.absoluteURL }
+        defer { free(real) }
+        return URL(fileURLWithPath: String(cString: real), isDirectory: true)
     }
 
     static func readState(_ url: URL) -> VaultState {
