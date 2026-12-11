@@ -1,0 +1,1 @@
+- [HR portal](https://hr.example) <!-- lattice: color=blue -->

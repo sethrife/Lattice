@@ -1,0 +1,315 @@
+import Foundation
+
+/// Ordering and window state kept in `.lattice/state.json` (spec §4).
+public struct VaultState: Codable, Equatable, Sendable {
+    public var topicOrder: [String] = []
+    public var noteOrder: [String: [String]] = [:]
+    public var expanded: [String] = []
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        topicOrder = try c.decodeIfPresent([String].self, forKey: .topicOrder) ?? []
+        noteOrder = try c.decodeIfPresent([String: [String]].self, forKey: .noteOrder) ?? [:]
+        expanded = try c.decodeIfPresent([String].self, forKey: .expanded) ?? []
+    }
+}
+
+/// Reads and writes the vault folder: the only part of Lattice that touches the disk (spec §6).
+@MainActor
+public final class Vault {
+    /// Moves an item to the Trash and returns where it went.
+    public typealias Trash = (URL) throws -> URL?
+
+    /// How long a path Lattice wrote counts as its own change.
+    static let ownWriteWindow: TimeInterval = 2
+
+    public let root: URL
+    public private(set) var state: VaultState
+    private let trash: Trash
+    private var recentWrites: [String: Date] = [:]
+    private var fileManager: FileManager { .default }
+
+    /// `trash` defaults to the macOS Trash; tests pass their own.
+    public init(root: URL, trash: Trash? = nil) {
+        let resolved = root.resolvingSymlinksInPath().standardizedFileURL
+        self.root = resolved
+        self.trash = trash ?? { url in
+            var result: NSURL?
+            try FileManager.default.trashItem(at: url, resultingItemURL: &result)
+            return result as URL?
+        }
+        state = Self.readState(resolved.appending(path: ".lattice/state.json"))
+    }
+
+    // MARK: - Paths
+
+    var stateURL: URL { root.appending(path: ".lattice/state.json") }
+
+    public func topicURL(_ topic: Topic.ID) -> URL {
+        root.appending(path: topic, directoryHint: .isDirectory)
+    }
+
+    public func noteURL(_ note: Note.ID, in topic: Topic.ID) -> URL {
+        topicURL(topic).appending(path: note)
+    }
+
+    public func boardURL(_ kind: BoardKind, in topic: Topic.ID) -> URL {
+        topicURL(topic).appending(path: kind == .links ? "_links.md" : "_files.md")
+    }
+
+    // MARK: - Reading
+
+    /// Topic folders in saved order, then any others by name.
+    public func topicNames() throws -> [Topic.ID] {
+        let items = try fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey],
+                                                        options: [.skipsHiddenFiles])
+        return Self.ordered(items.filter(Self.isDirectory).map(\.lastPathComponent), saved: state.topicOrder)
+    }
+
+    /// A topic's notes in saved order, then any others by name.
+    public func noteNames(in topic: Topic.ID) throws -> [Note.ID] {
+        let items = try fileManager.contentsOfDirectory(at: topicURL(topic), includingPropertiesForKeys: [.isDirectoryKey],
+                                                        options: [.skipsHiddenFiles])
+        let names = items
+            .filter { !Self.isDirectory($0) && $0.pathExtension.lowercased() == "md" }
+            .map(\.lastPathComponent)
+            .filter { $0 != "_links.md" && $0 != "_files.md" }
+        return Self.ordered(names, saved: state.noteOrder[topic] ?? [])
+    }
+
+    public func readNote(_ note: Note.ID, in topic: Topic.ID) throws -> String {
+        try String(contentsOf: noteURL(note, in: topic), encoding: .utf8)
+    }
+
+    /// The topic's `_links.md` or `_files.md`, or an empty one. For Files, copies in
+    /// `files/` that the file doesn't list are added to the top section (spec §3 item 7).
+    public func readTileFile(_ kind: BoardKind, in topic: Topic.ID) throws -> TileFile {
+        let url = boardURL(kind, in: topic)
+        var file = fileManager.fileExists(atPath: url.path)
+            ? TileFile(kind: kind, text: try String(contentsOf: url, encoding: .utf8))
+            : TileFile.empty(kind: kind)
+        guard kind == .files else { return file }
+        let filesDir = topicURL(topic).appending(path: "files", directoryHint: .isDirectory)
+        let present = ((try? fileManager.contentsOfDirectory(atPath: filesDir.path)) ?? [])
+            .filter { !$0.hasPrefix(".") }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let listed = Set(file.board.allTiles.compactMap { tile -> String? in
+            if case .copiedFile(let path) = tile.target { (path as NSString).lastPathComponent } else { nil }
+        })
+        for name in present where !listed.contains(name) {
+            file.insertTile(Tile(title: (name as NSString).deletingPathExtension,
+                                 target: .copiedFile(relativePath: "files/\(name)")), inSection: nil)
+        }
+        return file
+    }
+
+    /// Every topic with its notes and boards.
+    public func loadTopics() throws -> [Topic] {
+        try topicNames().map { id in
+            Topic(name: id,
+                  notes: try noteNames(in: id).map { Note(fileName: $0, body: try readNote($0, in: id)) },
+                  links: try readTileFile(.links, in: id).board,
+                  files: try readTileFile(.files, in: id).board)
+        }
+    }
+
+    // MARK: - Writing files
+
+    public func writeNote(_ body: String, note: Note.ID, in topic: Topic.ID) throws {
+        try write(Data(body.utf8), to: noteURL(note, in: topic))
+    }
+
+    public func writeTileFile(_ file: TileFile, in topic: Topic.ID) throws {
+        try write(Data(file.text.utf8), to: boardURL(file.kind, in: topic))
+    }
+
+    // MARK: - Topics
+
+    @discardableResult
+    public func createTopic(named name: String) throws -> Topic.ID {
+        let order = try topicNames()
+        let id = uniqueName(Self.sanitize(name), in: root)
+        try fileManager.createDirectory(at: topicURL(id), withIntermediateDirectories: false)
+        recordWrite(topicURL(id))
+        state.topicOrder = order + [id]
+        try saveState()
+        return id
+    }
+
+    @discardableResult
+    public func renameTopic(_ id: Topic.ID, to name: String) throws -> Topic.ID {
+        let newID = uniqueName(Self.sanitize(name), in: root, allowing: id)
+        guard newID != id else { return id }
+        try move(topicURL(id), to: topicURL(newID))
+        state.topicOrder = state.topicOrder.map { $0 == id ? newID : $0 }
+        if let notes = state.noteOrder.removeValue(forKey: id) { state.noteOrder[newID] = notes }
+        state.expanded = state.expanded.map { $0 == id ? newID : $0 }
+        try saveState()
+        return newID
+    }
+
+    /// Moves the topic folder to the Trash; returns where it went.
+    @discardableResult
+    public func trashTopic(_ id: Topic.ID) throws -> URL? {
+        let url = topicURL(id)
+        let trashed = try trash(url)
+        recordWrite(url)
+        state.topicOrder.removeAll { $0 == id }
+        state.noteOrder[id] = nil
+        state.expanded.removeAll { $0 == id }
+        try saveState()
+        return trashed
+    }
+
+    public func moveTopic(_ id: Topic.ID, to index: Int) throws {
+        state.topicOrder = Self.moving(id, to: index, in: try topicNames())
+        try saveState()
+    }
+
+    // MARK: - Notes
+
+    /// Creates `<title>.md` (" 2", " 3"… on a clash) at the end of the topic.
+    @discardableResult
+    public func createNote(titled title: String, in topic: Topic.ID, body: String = "") throws -> Note.ID {
+        let order = try noteNames(in: topic)
+        let id = uniqueName(Self.noteBase(title), extension: "md", in: topicURL(topic))
+        try write(Data(body.utf8), to: noteURL(id, in: topic))
+        state.noteOrder[topic] = order + [id]
+        try saveState()
+        return id
+    }
+
+    @discardableResult
+    public func renameNote(_ id: Note.ID, in topic: Topic.ID, to title: String) throws -> Note.ID {
+        let newID = uniqueName(Self.noteBase(title), extension: "md", in: topicURL(topic), allowing: id)
+        guard newID != id else { return id }
+        let order = try noteNames(in: topic)
+        try move(noteURL(id, in: topic), to: noteURL(newID, in: topic))
+        state.noteOrder[topic] = order.map { $0 == id ? newID : $0 }
+        try saveState()
+        return newID
+    }
+
+    /// Moves a note to the end of another topic.
+    @discardableResult
+    public func moveNote(_ id: Note.ID, from source: Topic.ID, to destination: Topic.ID) throws -> Note.ID {
+        let newID = uniqueName((id as NSString).deletingPathExtension, extension: "md", in: topicURL(destination))
+        let sourceOrder = try noteNames(in: source)
+        let destinationOrder = try noteNames(in: destination)
+        try move(noteURL(id, in: source), to: noteURL(newID, in: destination))
+        state.noteOrder[source] = sourceOrder.filter { $0 != id }
+        state.noteOrder[destination] = destinationOrder + [newID]
+        try saveState()
+        return newID
+    }
+
+    /// Moves the note to the Trash; returns where it went.
+    @discardableResult
+    public func trashNote(_ id: Note.ID, in topic: Topic.ID) throws -> URL? {
+        let url = noteURL(id, in: topic)
+        let trashed = try trash(url)
+        recordWrite(url)
+        state.noteOrder[topic]?.removeAll { $0 == id }
+        try saveState()
+        return trashed
+    }
+
+    public func moveNoteInOrder(_ id: Note.ID, in topic: Topic.ID, to index: Int) throws {
+        state.noteOrder[topic] = Self.moving(id, to: index, in: try noteNames(in: topic))
+        try saveState()
+    }
+
+    // MARK: - Changes from outside
+
+    /// The FileWatcher paths that are real outside changes: inside the vault, not
+    /// hidden (`.lattice/`, temporary files), and not written by Lattice in the last 2 s.
+    public func externalChanges(_ paths: [String], now: Date = .now) -> [String] {
+        recentWrites = recentWrites.filter { now.timeIntervalSince($0.value) < Self.ownWriteWindow }
+        let prefix = root.path + "/"
+        return paths.filter { path in
+            guard path.hasPrefix(prefix) else { return false }
+            let relative = path.dropFirst(prefix.count)
+            guard !relative.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { return false }
+            return recentWrites[path] == nil
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func write(_ data: Data, to url: URL) throws {
+        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+        recordWrite(url)
+    }
+
+    private func move(_ source: URL, to destination: URL) throws {
+        try fileManager.moveItem(at: source, to: destination)
+        recordWrite(source)
+        recordWrite(destination)
+    }
+
+    private func recordWrite(_ url: URL) {
+        recentWrites[url.standardizedFileURL.path] = .now
+    }
+
+    private func saveState() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try write(try encoder.encode(state), to: stateURL)
+    }
+
+    static func readState(_ url: URL) -> VaultState {
+        guard let data = try? Data(contentsOf: url),
+              let state = try? JSONDecoder().decode(VaultState.self, from: data) else { return VaultState() }
+        return state
+    }
+
+    static func isDirectory(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+
+    /// Saved names that still exist, in saved order, then the rest in natural name order.
+    static func ordered(_ names: [String], saved: [String]) -> [String] {
+        let present = Set(names)
+        var seen = Set<String>()
+        let kept = saved.filter { present.contains($0) && seen.insert($0).inserted }
+        let rest = names.filter { !seen.contains($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return kept + rest
+    }
+
+    static func moving(_ name: String, to index: Int, in order: [String]) -> [String] {
+        guard let from = order.firstIndex(of: name) else { return order }
+        var result = order
+        result.remove(at: from)
+        result.insert(name, at: min(max(index, 0), result.count))
+        return result
+    }
+
+    /// Replaces `/` and `:` with `-`, trims spaces and leading dots; "Untitled" when nothing is left.
+    static func sanitize(_ name: String) -> String {
+        var cleaned = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        while cleaned.hasPrefix(".") { cleaned.removeFirst() }
+        cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "Untitled" : cleaned
+    }
+
+    static func noteBase(_ title: String) -> String {
+        let cleaned = sanitize(title)
+        return cleaned.lowercased().hasSuffix(".md") ? sanitize(String(cleaned.dropLast(3))) : cleaned
+    }
+
+    /// `base`, or `base 2`, `base 3`… so nothing in `directory` is overwritten. `allowing`
+    /// is the item's current name, which may be reused (or re-cased).
+    func uniqueName(_ base: String, extension ext: String? = nil, in directory: URL, allowing current: String? = nil) -> String {
+        var n = 1
+        while true {
+            let candidate = (n == 1 ? base : "\(base) \(n)") + (ext.map { ".\($0)" } ?? "")
+            if let current, candidate.lowercased() == current.lowercased() { return candidate }
+            if !fileManager.fileExists(atPath: directory.appending(path: candidate).path) { return candidate }
+            n += 1
+        }
+    }
+}
