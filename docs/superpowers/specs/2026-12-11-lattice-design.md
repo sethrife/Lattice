@@ -13,7 +13,7 @@ Lattice is a personal macOS app for organizing work notes (Markdown), bookmarks 
 - **No admin rights:** the app must run from any folder (e.g. `~/Apps/`), with no installer, no privileged helpers, and no system extensions.
 - **Offline-first:** no network calls except fetching link titles and favicons. The editor is bundled; nothing is loaded from a CDN.
 - **Not sandboxed:** distributed outside the App Store, so it can open files anywhere the user can (needed for linked files).
-- **No lock-in:** files on disk are the only source of truth. The `.lattice/` folder only holds caches and UI state and can be deleted safely.
+- **No lock-in:** files on disk are the only source of truth. The `.lattice/` folder only holds caches, UI state, and Recently Deleted; deleting it loses only ordering, caches, and the Recently Deleted list.
 
 ## 3. Scope
 
@@ -48,6 +48,8 @@ Lattice is a personal macOS app for organizing work notes (Markdown), bookmarks 
    - **How:** the context menu's Delete, or select and press ⌫. ⌘-click / Shift-click selects several notes (in the sidebar) or several tiles (in a grid) to delete together.
    - **Confirmation:** none for a single item. A confirmation names the count when deleting several items at once, and the topic when deleting a topic.
    - **Undo:** ⌘Z restores deleted items (⇧⌘Z redoes), several levels deep, for the current session. A note or copied file is put back from the Trash at its original path. A link or file tile is reinserted at its original section and position, with all its properties. When the note editor has focus, ⌘Z is the editor's own text undo instead.
+   - **Where deleted things go:** notes, copied files, and topics (the whole folder) go to the macOS Trash. Link tiles and linked-file tiles aren't files, so they're removed from `_links.md` / `_files.md` and saved to **Recently Deleted** instead; a linked file's original is never touched.
+   - **Recently Deleted:** opened from the Edit menu or a 🗑 item at the bottom of the sidebar. It lists deleted link and linked-file tiles, newest first, each with its title, URL or path, original topic and section, and date deleted. **Restore** (one or several) puts a tile back at the end of its original section, or the topic's unnamed top section if that section no longer exists; if the topic is gone, Lattice asks which topic to restore it to. **Delete Permanently** removes entries. Entries older than 30 days are removed automatically at launch.
 9. **Global search (⌘K):** one panel that searches note titles, note bodies, link titles, link URLs, and file titles and filenames across all topics. Results are grouped by type, navigated with the arrow keys, and Enter opens the note, or opens the link's or file's tile grid with that tile highlighted. ⌘Enter on a link or file result opens it directly.
 10. **External changes:** edits made in other apps are picked up live (see §6).
 11. **Releases:** a script builds a universal `Lattice.app`, signs it (ad-hoc by default; Developer ID + notarization if configured), zips it, and publishes it as a GitHub Release.
@@ -76,6 +78,7 @@ MyVault/
     favicons/               ← cached favicons, keyed by host
     thumbnails/             ← cached Quick Look thumbnails
     bookmarks.json          ← macOS bookmarks for linked files, keyed by path
+    deleted-tiles.md        ← Recently Deleted: removed link / linked-file tiles (30 days)
     icons/                  ← user-supplied custom tile images
 ```
 
@@ -111,6 +114,17 @@ tileSize: medium
 - **Lines that don't parse** (plain text, a bare URL, other Markdown) are kept in their position. A bare URL line or a `- <url>` line is shown as a tile titled with its host. Any other line is kept in the file but not shown.
 - **Round-trip guarantee:** reading and then writing a file Lattice didn't change gives identical bytes. Edits rewrite only the lines affected.
 
+### 5.0 `deleted-tiles.md` format
+
+The same tile line format, grouped by deletion, so the file stays readable by hand:
+
+```markdown
+## 2026-12-11T14:30:22 · Lattice › Environments
+- [Prod](https://lattice.corp) <!-- lattice: color=red size=large desc="careful!" -->
+```
+
+The heading holds the deletion timestamp, original topic, and original section. One deletion of several tiles produces one heading with several lines.
+
 ### 5.1 `_files.md` format
 
 The same format and rules as `_links.md`, with frontmatter `lattice: files`. The link target is either a relative path into `files/` (copied) or a `file://` URL (linked):
@@ -145,8 +159,8 @@ Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosti
 | **EditorBridge** | Hosts `WKWebView`, loads the bundled editor from the app bundle, and passes messages: `load(text, noteId)`, `changed(text)`, `openWikiLink(title)`, `pasteImage(data) → relativePath`, `noteTitles()` for autocomplete. | WebKit, VaultStore |
 | **Editor (JS)** | CodeMirror 6 + live-preview, language highlighting, checklist, table, image, and wiki-link extensions. Built with a JS bundler from `editor/` in the repo into one file copied into the app bundle. | Build time only |
 | **SearchIndex** | In-memory index (lower-cased tokens + substring fallback) of note titles and bodies, link titles and URLs, and file titles and filenames. Built at launch; updated on VaultStore changes. | VaultStore |
-| **DeletionService** | Deletes one or many notes, tiles, or topics as a single undoable action; records Trash locations and tile positions; registers undo/redo with the window's undo manager. | VaultStore, TileFile |
-| **UI** | Sidebar tree, note pane, Links and Files grids, tile editor popover, ⌘K search panel, settings, onboarding (pick vault). | All of the above |
+| **DeletionService** | Deletes one or many notes, tiles, or topics as a single undoable action; records Trash locations and tile positions; registers undo/redo with the window's undo manager. Writes removed link and linked-file tiles to `deleted-tiles.md`, restores and purges entries (30 days). | VaultStore, TileFile |
+| **UI** | Sidebar tree, note pane, Links and Files grids, Recently Deleted view, tile editor popover, ⌘K search panel, settings, onboarding (pick vault). | All of the above |
 
 ### Data flow
 
@@ -172,7 +186,7 @@ Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosti
 
 ## 8. Testing
 
-- **Unit tests (Swift Testing):** TileFile (parse, serialize, byte-identical round-trip, preserving unknown keys and lines, edge cases), VaultStore against temporary folders (create, rename, move, trash, collisions), FileTileService (copy vs. link at the 50 MB threshold, collisions, finding a moved linked file), SearchIndex, FileWatcher's self-write suppression, DeletionService (delete → undo restores identical bytes and positions; multi-delete is one undo step; undo after the Trash was emptied fails safely).
+- **Unit tests (Swift Testing):** TileFile (parse, serialize, byte-identical round-trip, preserving unknown keys and lines, edge cases), VaultStore against temporary folders (create, rename, move, trash, collisions), FileTileService (copy vs. link at the 50 MB threshold, collisions, finding a moved linked file), SearchIndex, FileWatcher's self-write suppression, DeletionService (delete → undo restores identical bytes and positions; multi-delete is one undo step; undo after the Trash was emptied fails safely; deleted tiles land in `deleted-tiles.md` and restore to the right place, including when the section or topic no longer exists; 30-day purge).
 - **Editor tests (JS):** checklist toggling, wiki-link autocomplete, and image paste message shape.
 - **Snapshot checks:** each screen in light and dark mode, rendered from a sample vault after UI changes.
 - **Sample vault:** `SampleVault/` in the repo with realistic topics, notes, images, wiki-links, `_links.md` and `_files.md` files (including malformed lines), and sample PDF/DOCX files.
