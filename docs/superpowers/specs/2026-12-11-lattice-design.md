@@ -44,9 +44,13 @@ Lattice is a personal macOS app for organizing work notes (Markdown), bookmarks 
    - **Context menu:** Edit, Show in Finder, Replace with newer version… (copied files only), Rename, Delete. Delete moves a copied file to the Trash; for a linked file it only removes the tile.
    - **Files added outside the app:** files placed in `files/` that `_files.md` doesn't list appear in the unnamed top section, and are added to `_files.md` the next time Lattice writes it.
    - **Name collisions:** a second `runbook.pdf` is stored as `runbook 2.pdf`.
-8. **Global search (⌘K):** one panel that searches note titles, note bodies, link titles, link URLs, and file titles and filenames across all topics. Results are grouped by type, navigated with the arrow keys, and Enter opens the note, or opens the link's or file's tile grid with that tile highlighted. ⌘Enter on a link or file result opens it directly.
-9. **External changes:** edits made in other apps are picked up live (see §6).
-10. **Releases:** a script builds a universal `Lattice.app`, signs it (ad-hoc by default; Developer ID + notarization if configured), zips it, and publishes it as a GitHub Release.
+8. **Deleting:** notes, link tiles, and file tiles can each be deleted.
+   - **How:** the context menu's Delete, or select and press ⌫. ⌘-click / Shift-click selects several notes (in the sidebar) or several tiles (in a grid) to delete together.
+   - **Confirmation:** none for a single item. A confirmation names the count when deleting several items at once, and the topic when deleting a topic.
+   - **Undo:** ⌘Z restores deleted items (⇧⌘Z redoes), several levels deep, for the current session. A note or copied file is put back from the Trash at its original path. A link or file tile is reinserted at its original section and position, with all its properties. When the note editor has focus, ⌘Z is the editor's own text undo instead.
+9. **Global search (⌘K):** one panel that searches note titles, note bodies, link titles, link URLs, and file titles and filenames across all topics. Results are grouped by type, navigated with the arrow keys, and Enter opens the note, or opens the link's or file's tile grid with that tile highlighted. ⌘Enter on a link or file result opens it directly.
+10. **External changes:** edits made in other apps are picked up live (see §6).
+11. **Releases:** a script builds a universal `Lattice.app`, signs it (ad-hoc by default; Developer ID + notarization if configured), zips it, and publishes it as a GitHub Release.
 
 ### Out of scope (v1)
 
@@ -141,6 +145,7 @@ Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosti
 | **EditorBridge** | Hosts `WKWebView`, loads the bundled editor from the app bundle, and passes messages: `load(text, noteId)`, `changed(text)`, `openWikiLink(title)`, `pasteImage(data) → relativePath`, `noteTitles()` for autocomplete. | WebKit, VaultStore |
 | **Editor (JS)** | CodeMirror 6 + live-preview, language highlighting, checklist, table, image, and wiki-link extensions. Built with a JS bundler from `editor/` in the repo into one file copied into the app bundle. | Build time only |
 | **SearchIndex** | In-memory index (lower-cased tokens + substring fallback) of note titles and bodies, link titles and URLs, and file titles and filenames. Built at launch; updated on VaultStore changes. | VaultStore |
+| **DeletionService** | Deletes one or many notes, tiles, or topics as a single undoable action; records Trash locations and tile positions; registers undo/redo with the window's undo manager. | VaultStore, TileFile |
 | **UI** | Sidebar tree, note pane, Links and Files grids, tile editor popover, ⌘K search panel, settings, onboarding (pick vault). | All of the above |
 
 ### Data flow
@@ -160,13 +165,14 @@ Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosti
 - **Malformed `_links.md` / `_files.md`:** handled by the preserve rules in §5; never data loss.
 - **Missing file:** if a copied file was deleted outside the app, or a linked file can't be found even through its bookmark, the tile shows "missing" with **Locate…** (linked) or **Remove** (both).
 - **Copy failure** (disk full, unreadable file): nothing is added and an error names the file.
-- **Deletes:** always to the macOS Trash (`FileManager.trashItem`).
+- **Deletes:** always to the macOS Trash (`FileManager.trashItem`). Lattice records each item's location in the Trash for undo.
+- **Undo can't restore** (the Trash was emptied, or something now exists at the original path): the undo is skipped with a message saying why. Nothing is overwritten.
 - **Name collisions:** a " 2" (" 3", …) suffix is added. Characters invalid in file names (`/`, `:`) are replaced with `-`, and the UI says what changed.
 - **Editor web view crash:** reload the editor with the last saved text and show a banner.
 
 ## 8. Testing
 
-- **Unit tests (Swift Testing):** TileFile (parse, serialize, byte-identical round-trip, preserving unknown keys and lines, edge cases), VaultStore against temporary folders (create, rename, move, trash, collisions), FileTileService (copy vs. link at the 50 MB threshold, collisions, finding a moved linked file), SearchIndex, FileWatcher's self-write suppression.
+- **Unit tests (Swift Testing):** TileFile (parse, serialize, byte-identical round-trip, preserving unknown keys and lines, edge cases), VaultStore against temporary folders (create, rename, move, trash, collisions), FileTileService (copy vs. link at the 50 MB threshold, collisions, finding a moved linked file), SearchIndex, FileWatcher's self-write suppression, DeletionService (delete → undo restores identical bytes and positions; multi-delete is one undo step; undo after the Trash was emptied fails safely).
 - **Editor tests (JS):** checklist toggling, wiki-link autocomplete, and image paste message shape.
 - **Snapshot checks:** each screen in light and dark mode, rendered from a sample vault after UI changes.
 - **Sample vault:** `SampleVault/` in the repo with realistic topics, notes, images, wiki-links, `_links.md` and `_files.md` files (including malformed lines), and sample PDF/DOCX files.
