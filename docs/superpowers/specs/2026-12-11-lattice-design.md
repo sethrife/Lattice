@@ -19,51 +19,51 @@ Lattice is a personal macOS app for organizing work notes (Markdown) and bookmar
 ### In scope (v1)
 
 1. **Vault:** on first launch, the user picks a folder; Lattice remembers it (security-scoped bookmark). Settings has "Change vault…".
-2. **Tags:** each top-level folder in the vault is a tag. The list is flat. Create, rename, delete (moves the folder to the Trash after confirmation), and drag to reorder (order stored in `.lattice/state.json`; new tags are added at the end).
-3. **Notes:** each `.md` file in a tag folder (except `_links.md`) is a note, belonging to exactly one tag. Create, rename, delete (to the Trash), and drag onto another tag to move it.
-4. **Sidebar:** an expandable tree. Each tag expands to show a pinned **📌 Links** item, then its notes sorted by name. Selecting an item shows it in the right-hand pane. It's a two-pane window.
+2. **Topics:** each top-level folder in the vault is a topic. The list is flat. Create, rename, delete (moves the folder to the Trash after confirmation), and drag to reorder (order stored in `.lattice/state.json`; new topics are added at the end).
+3. **Notes:** each `.md` file in a topic folder (except `_links.md`) is a note, belonging to exactly one topic. Create, rename, delete (to the Trash), drag to reorder within a topic, and drag onto another topic to move it. Note order per topic is stored in `.lattice/state.json`. New notes, and notes created outside the app, are added at the end. Notes that have never been ordered appear in name order.
+4. **Sidebar:** an expandable tree. Each topic expands to show a pinned **📌 Links** item, then its notes in their saved order. Selecting an item shows it in the right-hand pane. It's a two-pane window.
 5. **Editor:** CodeMirror 6 with live formatting (Obsidian-style: Markdown symbols are hidden or dimmed outside the cursor's line). Supports:
    - Code blocks with syntax highlighting
    - Clickable checklists (`- [ ]` / `- [x]`)
-   - Images: paste or drag in → saved to `<Tag>/assets/` and referenced with a relative path, then shown inline
+   - Images: paste or drag in → saved to `<Topic>/assets/` and referenced with a relative path, then shown inline
    - Tables shown as tables, editable as Markdown
-   - `[[wiki-links]]`: autocomplete on note titles across the vault; clicking a wiki-link opens the target (when the cursor is inside the link, it's shown as raw text for editing). A link to a missing note is shown as "unresolved", and clicking it offers to create the note in the current tag.
+   - `[[wiki-links]]`: autocomplete on note titles across the vault; clicking a wiki-link opens the target (when the cursor is inside the link, it's shown as raw text for editing). A link to a missing note is shown as "unresolved", and clicking it offers to create the note in the current topic.
    - Saves automatically (debounced, about 500 ms after the last keystroke, and on switching notes or quitting).
-6. **Links:** each tag has one `_links.md` file, shown as a tile grid (see §5).
+6. **Links:** each topic has one `_links.md` file, shown as a tile grid (see §5).
    - Sections are shown as headings. Links before the first heading go in an unnamed top section.
-   - Tile properties: title, URL, icon (automatic favicon / custom image / emoji / SF Symbol), color, size (small/medium/large; tag default from frontmatter, per-tile override), description.
+   - Tile properties: title, URL, icon (automatic favicon / custom image / emoji / SF Symbol), color, size (small/medium/large; topic default from frontmatter, per-tile override), description.
    - Clicking a tile opens the URL in the default browser. A context menu offers Edit, Copy URL, Delete.
    - Drag to reorder within or between sections, and add, rename, delete, and reorder sections.
    - Adding a link: paste or type a URL → title and favicon fetched automatically; the user can edit them.
-7. **Global search (⌘K):** one panel that searches note titles, note bodies, link titles, and link URLs across all tags. Results are grouped by type, navigated with the arrow keys, and Enter opens the note, or opens the link's tile grid with that tile highlighted. ⌘Enter on a link result opens the URL directly.
+7. **Global search (⌘K):** one panel that searches note titles, note bodies, link titles, and link URLs across all topics. Results are grouped by type, navigated with the arrow keys, and Enter opens the note, or opens the link's tile grid with that tile highlighted. ⌘Enter on a link result opens the URL directly.
 8. **External changes:** edits made in other apps are picked up live (see §6).
 9. **Releases:** a script builds a universal `Lattice.app`, signs it (ad-hoc by default; Developer ID + notarization if configured), zips it, and publishes it as a GitHub Release.
 
 ### Out of scope (v1)
 
-Nested tags; notes in more than one tag; a quick-capture global hotkey; filtering within a tag; recent/pinned notes; sync (the user may sync the vault folder with any tool); auto-update; Windows; a three-pane layout.
+Nested topics; notes in more than one topic; a quick-capture global hotkey; filtering within a topic; recent/pinned notes; sync (the user may sync the vault folder with any tool); auto-update; Windows; a three-pane layout.
 
 ## 4. Disk layout
 
 ```
 MyVault/
-  Lattice/                  ← tag
-    _links.md               ← Links grid for this tag
+  Lattice/                  ← topic
+    _links.md               ← Links grid for this topic
     deploy-steps.md         ← note
-    assets/                 ← images pasted into this tag's notes
+    assets/                 ← images pasted into this topic's notes
       2026-12-11-143022.png
   Onboarding/
     _links.md
   .lattice/                 ← app-managed, safe to delete
-    state.json              ← tag order, expanded tags, window state
+    state.json              ← topic order, note order per topic, expanded topics, window state
     favicons/               ← cached favicons, keyed by host
     icons/                  ← user-supplied custom tile images
 ```
 
 Rules:
-- Folders whose names start with `.`, and `assets/` folders, are not tags or notes.
-- `_links.md` is created lazily the first time a link is added to a tag. Until then, 📌 Links shows an empty grid with an "Add link" prompt.
-- Files that aren't Markdown inside a tag folder (other than `assets/`) are ignored by the UI and left untouched.
+- Folders whose names start with `.`, and `assets/` folders, are not topics or notes.
+- `_links.md` is created lazily the first time a link is added to a topic. Until then, 📌 Links shows an empty grid with an "Add link" prompt.
+- Files that aren't Markdown inside a topic folder (other than `assets/`) are ignored by the UI and left untouched.
 
 ## 5. `_links.md` format
 
@@ -84,7 +84,7 @@ tileSize: medium
 - [Spec](https://wiki.corp/lattice-spec) <!-- lattice: icon=emoji:📘 -->
 ```
 
-- **Frontmatter:** `lattice: links` (marker), `tileSize: small|medium|large` (tag default, `medium` if missing).
+- **Frontmatter:** `lattice: links` (marker), `tileSize: small|medium|large` (topic default, `medium` if missing).
 - **Section:** a `## ` heading. Other heading levels are kept as-is in the file and treated as plain text lines.
 - **Tile:** a list item `- [Title](URL)`, optionally followed by a single `<!-- lattice: key=value ... -->` comment.
   - Keys: `color` (named: red, orange, yellow, green, mint, teal, blue, indigo, purple, pink, gray; or `#RRGGBB`), `size` (small|medium|large), `desc` (double-quoted, `\"` escapes a quote), `icon` (`auto` (default) | `emoji:<char>` | `symbol:<sf-symbol-name>` | `file:<name in .lattice/icons/>`).
@@ -98,7 +98,7 @@ Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosti
 
 | Component | Responsibility | Depends on |
 |---|---|---|
-| **VaultStore** | Single owner of disk I/O: lists tags and notes; create, rename, move, trash; read and write file contents. Publishes the vault model to the UI. Holds the paths it wrote recently so the watcher can ignore them. | FileManager |
+| **VaultStore** | Single owner of disk I/O: lists topics and notes (applying saved order from `state.json`, which it updates when items are renamed, moved, or deleted); create, rename, move, trash; read and write file contents. Publishes the vault model to the UI. Holds the paths it wrote recently so the watcher can ignore them. | FileManager |
 | **FileWatcher** | FSEvents stream on the vault root; debounces and tells VaultStore which paths changed. | FSEvents |
 | **LinksFile** | Pure parser/serializer for `_links.md` (§5). No I/O. | Nothing |
 | **FaviconService** | For a URL: fetches the HTML `<title>` and favicon (`<link rel=icon>`, then `/favicon.ico`), resizes, and caches in `.lattice/favicons/<host>.png`. Times out after 5 s. On failure: a letter icon, with retry on the next launch. | URLSession, cache dir |
@@ -119,7 +119,7 @@ Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosti
 
 - **Vault missing or unreadable:** a "Locate vault…" screen. Lattice never silently creates a new vault.
 - **Write failure:** a persistent banner naming the file. Content stays in memory and the write is retried on the next change or via a "Retry" button.
-- **Favicon/title fetch failure:** a letter icon on the tag color; the tile works normally.
+- **Favicon/title fetch failure:** a letter icon on the tile color (gray by default); the tile works normally.
 - **Malformed `_links.md`:** handled by the preserve rules in §5; never data loss.
 - **Deletes:** always to the macOS Trash (`FileManager.trashItem`).
 - **Name collisions:** a " 2" (" 3", …) suffix is added. Characters invalid in file names (`/`, `:`) are replaced with `-`, and the UI says what changed.
@@ -130,7 +130,7 @@ Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosti
 - **Unit tests (Swift Testing):** LinksFile (parse, serialize, byte-identical round-trip, preserving unknown keys and lines, edge cases), VaultStore against temporary folders (create, rename, move, trash, collisions), SearchIndex, FileWatcher's self-write suppression.
 - **Editor tests (JS):** checklist toggling, wiki-link autocomplete, and image paste message shape.
 - **Snapshot checks:** each screen in light and dark mode, rendered from a sample vault after UI changes.
-- **Sample vault:** `SampleVault/` in the repo with realistic tags, notes, images, wiki-links, and `_links.md` files (including malformed lines).
+- **Sample vault:** `SampleVault/` in the repo with realistic topics, notes, images, wiki-links, and `_links.md` files (including malformed lines).
 
 ## 9. Distribution
 
@@ -143,4 +143,4 @@ Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosti
 
 ## 10. Future (not v1)
 
-Nested tags; quick-capture hotkey; filtering within a tag; recent/pinned notes; auto-update (Sparkle, needs Developer ID); multiple tags per note; three-pane layout option.
+Nested topics; quick-capture hotkey; filtering within a topic; recent/pinned notes; auto-update (Sparkle, needs Developer ID); multiple topics per note; three-pane layout option.
