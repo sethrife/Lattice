@@ -1,0 +1,146 @@
+# Lattice — Design Spec
+
+**Date:** 2026-12-11
+**Status:** Draft for review
+
+## 1. Purpose
+
+Lattice is a personal macOS app for organizing work notes (Markdown) and bookmarks (links), used on a work Mac where Obsidian is blocked. It runs as a downloadable app from any folder without admin rights. All data is plain files in a user-chosen folder (the "vault"), so it stays readable in Obsidian or any text editor.
+
+## 2. Constraints
+
+- **Platform:** macOS 26 and later only (work Mac runs 26.7.3). Apple Silicon and Intel (universal build).
+- **No admin rights:** the app must run from any folder (e.g. `~/Apps/`), with no installer, no privileged helpers, and no system extensions.
+- **Offline-first:** no network calls except fetching link titles and favicons. The editor is bundled; nothing is loaded from a CDN.
+- **No lock-in:** files on disk are the only source of truth. The `.lattice/` folder only holds caches and UI state and can be deleted safely.
+
+## 3. Scope
+
+### In scope (v1)
+
+1. **Vault:** on first launch, the user picks a folder; Lattice remembers it (security-scoped bookmark). Settings has "Change vault…".
+2. **Tags:** each top-level folder in the vault is a tag. The list is flat. Create, rename, delete (moves the folder to the Trash after confirmation), and drag to reorder (order stored in `.lattice/state.json`; new tags are added at the end).
+3. **Notes:** each `.md` file in a tag folder (except `_links.md`) is a note, belonging to exactly one tag. Create, rename, delete (to the Trash), and drag onto another tag to move it.
+4. **Sidebar:** an expandable tree. Each tag expands to show a pinned **📌 Links** item, then its notes sorted by name. Selecting an item shows it in the right-hand pane. It's a two-pane window.
+5. **Editor:** CodeMirror 6 with live formatting (Obsidian-style: Markdown symbols are hidden or dimmed outside the cursor's line). Supports:
+   - Code blocks with syntax highlighting
+   - Clickable checklists (`- [ ]` / `- [x]`)
+   - Images: paste or drag in → saved to `<Tag>/assets/` and referenced with a relative path, then shown inline
+   - Tables shown as tables, editable as Markdown
+   - `[[wiki-links]]`: autocomplete on note titles across the vault; clicking a wiki-link opens the target (when the cursor is inside the link, it's shown as raw text for editing). A link to a missing note is shown as "unresolved", and clicking it offers to create the note in the current tag.
+   - Saves automatically (debounced, about 500 ms after the last keystroke, and on switching notes or quitting).
+6. **Links:** each tag has one `_links.md` file, shown as a tile grid (see §5).
+   - Sections are shown as headings. Links before the first heading go in an unnamed top section.
+   - Tile properties: title, URL, icon (automatic favicon / custom image / emoji / SF Symbol), color, size (small/medium/large; tag default from frontmatter, per-tile override), description.
+   - Clicking a tile opens the URL in the default browser. A context menu offers Edit, Copy URL, Delete.
+   - Drag to reorder within or between sections, and add, rename, delete, and reorder sections.
+   - Adding a link: paste or type a URL → title and favicon fetched automatically; the user can edit them.
+7. **Global search (⌘K):** one panel that searches note titles, note bodies, link titles, and link URLs across all tags. Results are grouped by type, navigated with the arrow keys, and Enter opens the note, or opens the link's tile grid with that tile highlighted. ⌘Enter on a link result opens the URL directly.
+8. **External changes:** edits made in other apps are picked up live (see §6).
+9. **Releases:** a script builds a universal `Lattice.app`, signs it (ad-hoc by default; Developer ID + notarization if configured), zips it, and publishes it as a GitHub Release.
+
+### Out of scope (v1)
+
+Nested tags; notes in more than one tag; a quick-capture global hotkey; filtering within a tag; recent/pinned notes; sync (the user may sync the vault folder with any tool); auto-update; Windows; a three-pane layout.
+
+## 4. Disk layout
+
+```
+MyVault/
+  Lattice/                  ← tag
+    _links.md               ← Links grid for this tag
+    deploy-steps.md         ← note
+    assets/                 ← images pasted into this tag's notes
+      2026-12-11-143022.png
+  Onboarding/
+    _links.md
+  .lattice/                 ← app-managed, safe to delete
+    state.json              ← tag order, expanded tags, window state
+    favicons/               ← cached favicons, keyed by host
+    icons/                  ← user-supplied custom tile images
+```
+
+Rules:
+- Folders whose names start with `.`, and `assets/` folders, are not tags or notes.
+- `_links.md` is created lazily the first time a link is added to a tag. Until then, 📌 Links shows an empty grid with an "Add link" prompt.
+- Files that aren't Markdown inside a tag folder (other than `assets/`) are ignored by the UI and left untouched.
+
+## 5. `_links.md` format
+
+```markdown
+---
+lattice: links
+tileSize: medium
+---
+
+- [Team wiki](https://wiki.corp/team)
+
+## Environments
+- [Dev](https://dev.lattice.corp) <!-- lattice: color=green -->
+- [Test](https://test.lattice.corp) <!-- lattice: color=yellow -->
+- [Prod](https://lattice.corp) <!-- lattice: color=red size=large desc="careful!" -->
+
+## Docs
+- [Spec](https://wiki.corp/lattice-spec) <!-- lattice: icon=emoji:📘 -->
+```
+
+- **Frontmatter:** `lattice: links` (marker), `tileSize: small|medium|large` (tag default, `medium` if missing).
+- **Section:** a `## ` heading. Other heading levels are kept as-is in the file and treated as plain text lines.
+- **Tile:** a list item `- [Title](URL)`, optionally followed by a single `<!-- lattice: key=value ... -->` comment.
+  - Keys: `color` (named: red, orange, yellow, green, mint, teal, blue, indigo, purple, pink, gray; or `#RRGGBB`), `size` (small|medium|large), `desc` (double-quoted, `\"` escapes a quote), `icon` (`auto` (default) | `emoji:<char>` | `symbol:<sf-symbol-name>` | `file:<name in .lattice/icons/>`).
+  - Unknown keys are kept and written back unchanged.
+- **Lines that don't parse** (plain text, a bare URL, other Markdown) are kept in their position. A bare URL line or a `- <url>` line is shown as a tile titled with its host. Any other line is kept in the file but not shown.
+- **Round-trip guarantee:** reading and then writing a file Lattice didn't change gives identical bytes. Edits rewrite only the lines affected.
+
+## 6. Architecture
+
+Native SwiftUI app (Swift 6, strict concurrency) with an embedded web view hosting a bundled CodeMirror 6 editor.
+
+| Component | Responsibility | Depends on |
+|---|---|---|
+| **VaultStore** | Single owner of disk I/O: lists tags and notes; create, rename, move, trash; read and write file contents. Publishes the vault model to the UI. Holds the paths it wrote recently so the watcher can ignore them. | FileManager |
+| **FileWatcher** | FSEvents stream on the vault root; debounces and tells VaultStore which paths changed. | FSEvents |
+| **LinksFile** | Pure parser/serializer for `_links.md` (§5). No I/O. | Nothing |
+| **FaviconService** | For a URL: fetches the HTML `<title>` and favicon (`<link rel=icon>`, then `/favicon.ico`), resizes, and caches in `.lattice/favicons/<host>.png`. Times out after 5 s. On failure: a letter icon, with retry on the next launch. | URLSession, cache dir |
+| **EditorBridge** | Hosts `WKWebView`, loads the bundled editor from the app bundle, and passes messages: `load(text, noteId)`, `changed(text)`, `openWikiLink(title)`, `pasteImage(data) → relativePath`, `noteTitles()` for autocomplete. | WebKit, VaultStore |
+| **Editor (JS)** | CodeMirror 6 + live-preview, language highlighting, checklist, table, image, and wiki-link extensions. Built with a JS bundler from `editor/` in the repo into one file copied into the app bundle. | Build time only |
+| **SearchIndex** | In-memory index (lower-cased tokens + substring fallback) of note titles and bodies and link titles and URLs. Built at launch; updated on VaultStore changes. | VaultStore |
+| **UI** | Sidebar tree, note pane, Links grid, tile editor popover, ⌘K search panel, settings, onboarding (pick vault). | All of the above |
+
+### Data flow
+
+- **Typing:** Editor → `changed` → EditorBridge → VaultStore writes (debounced) → SearchIndex updates.
+- **Tile edit:** UI → LinksFile updates the model and serializes → VaultStore writes `_links.md`.
+- **Outside edit:** FileWatcher → VaultStore reloads the changed paths → UI and SearchIndex refresh. If the changed file is the open note:
+  - no unsaved changes → reload the editor in place, keeping the cursor where possible;
+  - unsaved changes → keep the in-app version, save it, and write the outside version to `<name> (conflict).md` alongside, with a banner saying so.
+
+## 7. Error handling
+
+- **Vault missing or unreadable:** a "Locate vault…" screen. Lattice never silently creates a new vault.
+- **Write failure:** a persistent banner naming the file. Content stays in memory and the write is retried on the next change or via a "Retry" button.
+- **Favicon/title fetch failure:** a letter icon on the tag color; the tile works normally.
+- **Malformed `_links.md`:** handled by the preserve rules in §5; never data loss.
+- **Deletes:** always to the macOS Trash (`FileManager.trashItem`).
+- **Name collisions:** a " 2" (" 3", …) suffix is added. Characters invalid in file names (`/`, `:`) are replaced with `-`, and the UI says what changed.
+- **Editor web view crash:** reload the editor with the last saved text and show a banner.
+
+## 8. Testing
+
+- **Unit tests (Swift Testing):** LinksFile (parse, serialize, byte-identical round-trip, preserving unknown keys and lines, edge cases), VaultStore against temporary folders (create, rename, move, trash, collisions), SearchIndex, FileWatcher's self-write suppression.
+- **Editor tests (JS):** checklist toggling, wiki-link autocomplete, and image paste message shape.
+- **Snapshot checks:** each screen in light and dark mode, rendered from a sample vault after UI changes.
+- **Sample vault:** `SampleVault/` in the repo with realistic tags, notes, images, wiki-links, and `_links.md` files (including malformed lines).
+
+## 9. Distribution
+
+- `scripts/release.sh` builds a universal Release build, signs it, zips `Lattice.app`, and creates a GitHub Release (via `gh`) tagged with the version.
+- **Signing modes** (one config value):
+  - `adhoc` (default): `codesign --sign -`. On the work Mac: unzip to `~/Apps/`, then right-click → Open, or System Settings → Privacy & Security → "Open Anyway", once.
+  - `developer-id`: Developer ID signing + `notarytool` notarization + stapling. Opens normally. Needs a paid Apple Developer account.
+- **First milestone checkpoint:** ship a minimal ad-hoc-signed build and confirm it launches on the work Mac before building features. If it's blocked, decide on a Developer account then.
+- **Updates:** the user replaces the app with the new version. The vault is unaffected.
+
+## 10. Future (not v1)
+
+Nested tags; quick-capture hotkey; filtering within a tag; recent/pinned notes; auto-update (Sparkle, needs Developer ID); multiple tags per note; three-pane layout option.
