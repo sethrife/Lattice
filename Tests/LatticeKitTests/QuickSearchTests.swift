@@ -13,7 +13,7 @@ private let topics: [Topic] = [
             Tile(title: "Runbook", target: .copiedFile(relativePath: "files/runbook.pdf")),
         ])])
     ),
-    Topic(name: "Onboarding", notes: [Note(fileName: "first-week.md", body: "Ask about the deploy rotation")]),
+    Topic(name: "Onboarding", notes: [Note(fileName: "first-week.md", body: "- [ ] Ask about the deploy rotation")]),
 ]
 
 @Test func emptyQueryFindsNothing() {
@@ -53,4 +53,16 @@ private let topics: [Topic] = [
         files: TileBoard(sections: [TileSection(title: nil, tiles: [Tile(title: "Alpha file", target: .copiedFile(relativePath: "files/a.pdf"))])])
     )]
     #expect(QuickSearch.search("alpha", in: mixed).map(\.kind) == [.note, .link, .file])
+}
+
+@Test("Note details drop Markdown markers", arguments: [
+    ("# Deploy steps", "Deploy steps"),
+    ("- [ ] Ask about it", "Ask about it"),
+    ("- [x] Done", "Done"),
+    ("  - plain bullet", "plain bullet"),
+    ("> quoted", "quoted"),
+    ("No markers - here", "No markers - here"),
+])
+func plainLines(_ input: String, expected: String) {
+    #expect(QuickSearch.plainLine(input) == expected)
 }

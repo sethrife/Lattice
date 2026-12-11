@@ -34,7 +34,7 @@ public enum QuickSearch {
                 let inTitle = matches(note.title, q)
                 let line = note.body.split(whereSeparator: \.isNewline).first { matches(String($0), q) }
                 guard inTitle || line != nil else { continue }
-                let detail = line.map { $0.trimmingCharacters(in: .whitespaces) } ?? topic.name
+                let detail = line.map { plainLine(String($0)) } ?? topic.name
                 notes.append((inTitle, SearchHit(kind: .note, topicID: topic.id, title: note.title,
                                                  detail: detail, noteID: note.id, tileID: nil)))
             }
@@ -58,6 +58,15 @@ public enum QuickSearch {
             list.filter(\.inTitle).map(\.hit) + list.filter { !$0.inTitle }.map(\.hit)
         }
         return Array((ordered(notes) + ordered(links) + ordered(files)).prefix(limit))
+    }
+
+    /// A note line without its Markdown block markers ("# ", "- [ ] ", "- ", "> ").
+    static func plainLine(_ line: String) -> String {
+        var text = line.trimmingCharacters(in: .whitespaces)
+        for marker in [/^#{1,6}\s+/, /^[-*+]\s+\[[ xX]\]\s+/, /^[-*+]\s+/, /^>\s*/] {
+            text = text.replacing(marker, with: "", maxReplacements: 1)
+        }
+        return text
     }
 
     static func matches(_ text: String, _ query: String) -> Bool {

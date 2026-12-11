@@ -12,10 +12,10 @@ struct WelcomeView: View {
                 .frame(width: 96, height: 96)
             Text("Welcome to Lattice")
                 .font(.largeTitle.bold())
-            Text("Lattice keeps your notes, links, and files as plain files in a folder you choose. Pick an existing folder, like an Obsidian vault, or a new empty one.")
+            Text("Lattice keeps your notes, links, and files as plain files in a folder you choose. Pick an existing folder, like an Obsidian vault, or start a new one.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: 420)
+                .frame(maxWidth: 440)
             Button("Choose Vault Folder…") { model.showsWelcome = false }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
