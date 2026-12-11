@@ -2783,7 +2783,7 @@ zip="$dist/$name-$version.zip"
 
 echo "building $name $version (universal, $mode)"
 swift build -c release --arch arm64 --arch x86_64 --package-path "$here" --scratch-path "$scratch"
-products="$scratch/apple/Products/Release"
+products="$scratch/out/Products/Release"
 bin="$products/$name"
 [[ -x "$bin" ]] || { echo "universal binary not found at $bin"; exit 1; }
 lipo -info "$bin"
