@@ -38,7 +38,7 @@ Later milestones must match this. Changing anything here needs the user's OK.
 
 ## Work Mac check
 - 2026-12-12: 1.0.0 opens on the work Mac (macOS 26.7.3). Open Anyway asks for an administrator password there, so the Terminal step (`xattr -dr com.apple.quarantine`) is the way in; the install steps and release notes say so.
-- Pending: 1.1.0 with real notes on the work Mac.
+- Pending: 1.2.0 with real notes on the work Mac.
 
 ## Approved screenshots
 `docs/design/approved/` — one light and one dark PNG per screen.

@@ -16,4 +16,4 @@ The spec covers several pieces that can be built and tested on their own, so the
 
 M1's plan: `docs/superpowers/plans/2026-12-11-m1-shell-and-look.md`; each later milestone has its own plan next to it.
 
-**Status (2026-12-11):** M1–M7 built and checked on the development Mac; look and editor signed off. 1.0.0 opened on the work Mac (M1's gate). 1.1.0 (add buttons at the sidebar's bottom) built locally as `dist/Lattice-1.1.0.zip`. M7's gate, "runs there with your real notes", waits on the work Mac.
+**Status (2026-12-11):** M1–M7 built and checked on the development Mac; look and editor signed off. 1.0.0 opened on the work Mac (M1's gate). 1.1.0 (add buttons at the sidebar's bottom) and 1.2.0 (boxed board sections that light up on drag) released. M7's gate, "runs there with your real notes", waits on the work Mac.
