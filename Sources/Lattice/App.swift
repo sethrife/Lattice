@@ -2,7 +2,9 @@ import AppKit
 import SwiftUI
 
 // Lattice
-//   Lattice                       the app (M1: sample data in memory)
+//   Lattice                       the app, on the vault folder chosen at first launch
+//   APP_VAULT=<dir> Lattice       open that folder as the vault, without remembering it
+//   APP_SAMPLE_VAULT=<dir>        snapshot and self-test runs work on temp copies of this vault
 //   APP_SNAPSHOT=<dir> Lattice    save a PNG of every prototype screen and Settings tab in light and dark, then quit
 //   Lattice --selftest            run the self-test and quit with 0 or 1 (tools/selftest.sh)
 //   APP_ACCENT=<id> Lattice       run with another accent from Theme.all (UI/Theme.swift)
@@ -11,7 +13,7 @@ import SwiftUI
 @main
 struct LatticeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var model = AppModel(topics: SampleVault.topics)
+    @State private var model = AppModel()
 
     var body: some Scene {
         Window("Lattice", id: "main") {
@@ -27,18 +29,43 @@ struct LatticeApp: App {
             SidebarCommands()
             ToolbarCommands()
             CommandGroup(replacing: .newItem) {
-                Button("New Note") {}
+                Button("New Note…") { if let id = model.currentTopicID { model.ask(.newNote(id)) } }
                     .keyboardShortcut("n")
-                    .disabled(true)
-                Button("New Topic") {}
+                    .disabled(model.currentTopicID == nil)
+                Button("New Topic…") { model.ask(.newTopic) }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
-                    .disabled(true)
+                    .disabled(model.store == nil)
+                Button("New Section…") {
+                    if let id = model.currentTopicID, let kind = model.selection?.boardKind { model.ask(.newSection(id, kind)) }
+                }
+                .keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(model.selection?.boardKind == nil)
+                Button("Add Link…") { model.beginAddLink() }
+                    .keyboardShortcut("l")
+                    .disabled(model.currentTopicID == nil)
+                Divider()
+                Button("Open Vault…") { model.chooseVault() }
+                    .keyboardShortcut("o")
             }
             CommandGroup(after: .textEditing) {
                 Button("Search Everything…") { model.isSearchPresented = true }
                     .keyboardShortcut("k")
             }
             CommandGroup(after: .pasteboard) {
+                Divider()
+                Button("Rename Note…") {
+                    if let (topic, note) = model.selectedNote { model.ask(.renameNote(topic, note)) }
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(model.selectedNote == nil)
+                Button("Rename Topic…") { if let id = model.currentTopicID { model.ask(.renameTopic(id)) } }
+                    .keyboardShortcut("r", modifiers: [.command, .option])
+                    .disabled(model.currentTopicID == nil)
+                Button("Move Note to Trash") {
+                    if let (topic, note) = model.selectedNote { model.trashNote(note, in: topic) }
+                }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(model.selectedNote == nil)
                 Divider()
                 Button("Recently Deleted") {
                     model.showsWelcome = false

@@ -7,8 +7,9 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if model.showsWelcome { WelcomeView() } else { main }
+            if model.showsWelcome || model.store == nil { WelcomeView() } else { main }
         }
+        .modifier(Prompts())
         .task {
             SelfTest.runIfRequested(model: model)
             Snapshot.runIfRequested(model: model, openSettings: openSettings)

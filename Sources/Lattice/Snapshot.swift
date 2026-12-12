@@ -6,6 +6,7 @@ import LatticeKit
 /// Every screen the look-and-feel review covers. Snapshot mode walks through each.
 enum PrototypeScreen: String, CaseIterable {
     case welcome
+    case vaultMissing = "vault-missing"
     case links
     case linksSmall = "links-small"
     case linksLarge = "links-large"
@@ -13,15 +14,22 @@ enum PrototypeScreen: String, CaseIterable {
     case note
     case search
     case editor
+    case addLink = "add-link"
     case recentlyDeleted = "recently-deleted"
     case empty
 
-    /// Puts the model into this screen's state, starting from fresh sample data.
+    /// Puts the model into this screen's state, starting from a fresh copy of the sample vault
+    /// with the Lattice topic open.
     func apply(to model: AppModel) {
-        model.load(SampleVault.topics)
+        model.openSampleVault()
+        model.setExpanded("Ideas", false)
+        model.setExpanded("Lattice", true)
+        model.selection = .links("Lattice")
         switch self {
         case .welcome:
             model.showsWelcome = true
+        case .vaultMissing:
+            model.closeVault(missing: "~/Documents/Work Notes")
         case .links:
             break
         case .linksSmall:
@@ -37,6 +45,9 @@ enum PrototypeScreen: String, CaseIterable {
             model.searchQuery = "deploy"
         case .editor:
             model.editingTileID = model.tileID(titled: "Prod", kind: .links, in: "Lattice")
+        case .addLink:
+            model.addLinkDraft = "https://status.lattice.example"
+            model.isAddingLink = true
         case .recentlyDeleted:
             for title in ["Dev", "Spec"] {
                 if let id = model.tileID(titled: title, kind: .links, in: "Lattice") {
@@ -81,13 +92,13 @@ enum Snapshot {
                     screen.apply(to: model)
                     try? await Task.sleep(for: .seconds(0.8))
                     capture(to: "\(dir)/\(screen.rawValue)-\(mode).png")
-                    if screen == .editor {
+                    if screen == .editor || screen == .addLink {
                         let popover = NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
-                        if let popover { capture(to: "\(dir)/editor-popover-\(mode).png", window: popover) }
+                        if let popover { capture(to: "\(dir)/\(screen.rawValue)-popover-\(mode).png", window: popover) }
                     }
                 }
             }
-            model.load(SampleVault.topics)
+            PrototypeScreen.links.apply(to: model)
             if only == nil || only?.contains("settings") == true {
                 let main = NSApp.windows.first { $0.canBecomeMain && !$0.isSheet }
                 openSettings()
@@ -102,6 +113,7 @@ enum Snapshot {
                     }
                 }
             }
+            model.removeSampleCopy()
             print("SNAPSHOT done \(dir)")
             // An open sheet refuses terminate, and the run would wait forever.
             for window in NSApp.windows { if let sheet = window.attachedSheet { window.endSheet(sheet) } }

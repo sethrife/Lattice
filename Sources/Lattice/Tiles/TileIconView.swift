@@ -4,8 +4,9 @@ import UniformTypeIdentifiers
 import LatticeKit
 
 /// A tile's icon: emoji, SF Symbol, a file-type icon, or a letter on the tile's color.
-/// M3 adds real favicons and M5 Quick Look thumbnails behind `.auto`.
+/// For `.auto`, links show their favicon once cached; M5 adds Quick Look thumbnails for files.
 struct TileIconView: View {
+    @Environment(AppModel.self) private var model
     let tile: Tile
     let side: CGFloat
 
@@ -24,6 +25,9 @@ struct TileIconView: View {
                 }
             }
             .accessibilityHidden(true)
+            .task(id: tile.webURL?.host()) {
+                if case .auto = tile.icon, let url = tile.webURL { model.favicons.request(url) }
+            }
     }
 
     @ViewBuilder
@@ -48,6 +52,11 @@ struct TileIconView: View {
                 Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: (fileName as NSString).pathExtension) ?? .data))
                     .resizable()
                     .interpolation(.high)
+            } else if let url = tile.webURL, let favicon = model.favicons.image(for: url) {
+                Image(nsImage: favicon)
+                    .resizable()
+                    .interpolation(.high)
+                    .clipShape(RoundedRectangle(cornerRadius: side * TileMetrics.iconRadiusRatio, style: .continuous))
             } else {
                 badge {
                     Text(String(tile.displayTitle.prefix(1)).uppercased())

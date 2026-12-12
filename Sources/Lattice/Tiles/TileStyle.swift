@@ -36,6 +36,21 @@ enum TileMetrics {
     static let tintOpacity = 0.16
     static let strokeOpacity = 0.36
     static let hoverScale: CGFloat = 1.02
+    /// The outline on a sidebar row or empty section while something is dragged over it.
+    static let dropRadius: CGFloat = 6
+    static let dropLineWidth: CGFloat = 2
+}
+
+extension View {
+    /// An accent outline while a drag hovers over this drop target.
+    func dropHighlight(_ isOn: Bool, radius: CGFloat = TileMetrics.dropRadius) -> some View {
+        overlay {
+            if isOn {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Palette.accent, lineWidth: TileMetrics.dropLineWidth)
+            }
+        }
+    }
 }
 
 extension NamedTileColor {

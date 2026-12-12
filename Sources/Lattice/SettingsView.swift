@@ -54,12 +54,21 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 }
 
 struct GeneralSettings: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         Section("Vault") {
-            LabeledContent("Folder", value: "Sample data (prototype)")
-            Button("Change Vault…") {}
-                .disabled(true)
-                .help("Choosing a vault arrives in M3")
+            LabeledContent("Folder") {
+                Text(model.vaultPath ?? "None")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+            HStack {
+                Button("Change Vault…") { model.chooseVault() }
+                Button("Show in Finder") { if let root = model.store?.root { model.showInFinder(root) } }
+                    .disabled(model.store == nil)
+            }
         }
     }
 }

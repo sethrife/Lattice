@@ -3,25 +3,37 @@ import SwiftUI
 import LatticeKit
 
 /// A topic's Links or Files grid: sections of tiles that wrap to the window width.
+/// Drag a tile onto another to put it there, or onto a section to move it to the end.
 struct TileBoardView: View {
     @Environment(AppModel.self) private var model
     let topic: Topic
     let kind: BoardKind
+    @State private var dropTarget: String?
 
     private var board: TileBoard { topic[kind] }
+    private var namedSections: [TileSection] { board.sections.filter { $0.title != nil } }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
                 ForEach(board.sections) { section in
-                    if !section.tiles.isEmpty { sectionView(section) }
+                    if section.title != nil || !section.tiles.isEmpty { sectionView(section) }
                 }
             }
             .padding(Space.margin)
             .frame(maxWidth: .infinity, alignment: .leading)
             .gridArea("board")
         }
-        .overlay { if board.allTiles.isEmpty { emptyState } }
+        .overlay { if board.allTiles.isEmpty && namedSections.isEmpty { emptyState } }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard kind == .links else { return false }
+            let links = urls.filter { !$0.isFileURL }
+            for url in links { model.addLink(url.absoluteString, in: topic.id) }
+            return !links.isEmpty
+        }
+        .contextMenu {
+            Button("New Section…") { model.ask(.newSection(topic.id, kind)) }
+        }
         .navigationTitle(topic.name)
         .navigationSubtitle(kind == .links ? "Links" : "Files")
         .toolbar { toolbar }
@@ -34,36 +46,86 @@ struct TileBoardView: View {
                     .font(.headline)
                     .foregroundStyle(.secondary)
                     .gridProbe("section-\(title)", area: "board")
+                    .contextMenu { sectionMenu(section) }
             }
-            FlowLayout(spacing: Space.md) {
-                ForEach(section.tiles) { tile in tileButton(tile) }
+            if section.tiles.isEmpty {
+                emptySection(section)
+            } else {
+                FlowLayout(spacing: Space.md) {
+                    ForEach(section.tiles) { tile in tileButton(tile, in: section) }
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .dropDestination(for: DragItem.self) { items, _ in
+            model.drop(items, kind: kind, in: topic.id, section: section.title, onto: nil)
+        } isTargeted: { setTarget("section/\(section.id)", $0) }
     }
 
-    private func tileButton(_ tile: Tile) -> some View {
-        Button { model.open(tile) } label: {
-            TileView(tile: tile, size: tile.effectiveSize(boardDefault: board.defaultSize),
-                     isHighlighted: model.highlightedTileID == tile.id)
+    @ViewBuilder
+    private func sectionMenu(_ section: TileSection) -> some View {
+        let index = namedSections.firstIndex { $0.id == section.id } ?? 0
+        Button("Rename Section…") { model.ask(.renameSection(topic.id, kind, section.id)) }
+        Button("Move Section Up") { model.moveSection(section.id, by: -1, kind: kind, in: topic.id) }
+            .disabled(index == 0)
+        Button("Move Section Down") { model.moveSection(section.id, by: 1, kind: kind, in: topic.id) }
+            .disabled(index == namedSections.count - 1)
+        Divider()
+        Button("Delete Section", role: .destructive) { model.removeSection(section.id, kind: kind, in: topic.id) }
+            .help("Removes the heading. Its tiles move to the top of the board.")
+    }
+
+    private func emptySection(_ section: TileSection) -> some View {
+        let shape = RoundedRectangle(cornerRadius: TileMetrics.radius(.small), style: .continuous)
+        let isTargeted = dropTarget == "section/\(section.id)"
+        return Text(kind == .links ? "Drag links here" : "Drag files here")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(width: TileMetrics.width(.medium), height: TileMetrics.height(.small))
+            .overlay {
+                shape.strokeBorder(isTargeted ? Palette.accent : Color(nsColor: .separatorColor),
+                                   style: StrokeStyle(lineWidth: isTargeted ? TileMetrics.dropLineWidth : 1, dash: [4, 4]))
+            }
+    }
+
+    private func tileButton(_ tile: Tile, in section: TileSection) -> some View {
+        let size = tile.effectiveSize(boardDefault: board.defaultSize)
+        return Button { model.open(tile, in: topic.id) } label: {
+            TileView(tile: tile, size: size,
+                     isHighlighted: model.highlightedTileID == tile.id || dropTarget == "tile/\(tile.id)")
         }
         .buttonStyle(.plain)
-        .contextMenu {
-            Button("Open") { model.open(tile) }
-            Button("Edit…") { model.editingTileID = tile.id }
-            if case .web(let url) = tile.target {
-                Button("Copy URL") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
-                }
-            } else {
-                Button("Show in Finder") {}.disabled(true)
-            }
-            Divider()
-            Button("Delete", role: .destructive) { model.deleteTile(tile.id, kind: kind, in: topic.id) }
+        .draggable(DragItem.tile(kind: kind.rawValue, topic: topic.id, id: tile.id)) {
+            TileView(tile: tile, size: size)
         }
+        .dropDestination(for: DragItem.self) { items, _ in
+            model.drop(items, kind: kind, in: topic.id, section: section.title, onto: tile.id)
+        } isTargeted: { setTarget("tile/\(tile.id)", $0) }
+        .contextMenu { tileMenu(tile) }
         .popover(isPresented: editingBinding(tile.id), arrowEdge: .bottom) {
             TileEditor(draft: tile, kind: kind, topicID: topic.id)
         }
+    }
+
+    @ViewBuilder
+    private func tileMenu(_ tile: Tile) -> some View {
+        Button("Open") { model.open(tile, in: topic.id) }
+        Button("Edit…") { model.editingTileID = tile.id }
+        if let url = tile.webURL {
+            Button("Copy URL") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(url.absoluteString, forType: .string)
+            }
+        } else if let url = model.store?.fileURL(for: tile, in: topic.id) {
+            Button("Show in Finder") { model.showInFinder(url) }
+        }
+        Divider()
+        Button("Delete", role: .destructive) { model.deleteTile(tile.id, kind: kind, in: topic.id) }
+    }
+
+    private func setTarget(_ id: String, _ isTargeted: Bool) {
+        if isTargeted { dropTarget = id } else if dropTarget == id { dropTarget = nil }
     }
 
     private func editingBinding(_ id: Tile.ID) -> Binding<Bool> {
@@ -83,10 +145,22 @@ struct TileBoardView: View {
             .help("Default tile size for this topic")
         }
         ToolbarItem {
-            Button(kind == .links ? "Add Link" : "Add File", systemImage: "plus") {}
-                .disabled(true)
-                .help(kind == .links ? "Adding links arrives in M3" : "Adding files arrives in M5")
+            if kind == .links {
+                Button("Add Link", systemImage: "plus") { model.beginAddLink() }
+                    .help("Add a link (Command-L)")
+                    .popover(isPresented: addingBinding, arrowEdge: .bottom) {
+                        AddLinkView(topicID: topic.id)
+                    }
+            } else {
+                Button("Add File", systemImage: "plus") {}
+                    .disabled(true)
+                    .help("Adding files arrives in M5")
+            }
         }
+    }
+
+    private var addingBinding: Binding<Bool> {
+        Binding(get: { model.isAddingLink }, set: { model.isAddingLink = $0 })
     }
 
     private var sizeBinding: Binding<TileSize> {
@@ -97,7 +171,39 @@ struct TileBoardView: View {
         ContentUnavailableView(
             kind == .links ? "No Links Yet" : "No Files Yet",
             systemImage: kind == .links ? "pin" : "folder",
-            description: Text(kind == .links ? "Paste a URL here, or click + to add a link." : "Drag files here, or click + to add one.")
+            description: Text(kind == .links ? "Click + or drag in a link from your browser." : "Drag files here, or click + to add one.")
         )
+    }
+}
+
+/// The Add Link popover: a URL field, filled in from a copied URL. Return adds it.
+struct AddLinkView: View {
+    @Environment(AppModel.self) private var model
+    let topicID: Topic.ID
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(alignment: .trailing, spacing: Space.md) {
+            TextField("URL", text: $model.addLinkDraft, prompt: Text("https://example.com"))
+                .textFieldStyle(.roundedBorder)
+                .focused($isFocused)
+                .onSubmit(add)
+            HStack(spacing: Space.sm) {
+                Button("Cancel") { model.isAddingLink = false }
+                    .keyboardShortcut(.cancelAction)
+                Button("Add Link", action: add)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(AppModel.linkURL(from: model.addLinkDraft) == nil)
+            }
+        }
+        .padding(Space.lg)
+        .frame(width: 360)
+        .onAppear { if !AppModel.isTestRun { isFocused = true } }
+    }
+
+    private func add() {
+        model.addLink(model.addLinkDraft, in: topicID)
     }
 }

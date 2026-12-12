@@ -2,7 +2,7 @@
 
 A native macOS app (SwiftUI, macOS 26+) for work notes, links, and files, stored as plain files in a vault folder.
 Spec: `docs/superpowers/specs/2026-12-11-lattice-design.md`. Roadmap: `docs/superpowers/plans/2026-12-11-lattice-roadmap.md`.
-**Status:** M1 prototype UI on in-memory sample data (`SampleVault.swift`); M2 vault core (`TileFile`, `Vault`, `FileWatcher`) in LatticeKit, not yet wired to the UI (M3). `SampleVault/` is the test and demo vault.
+**Status:** M3 done: the app opens a real vault (`VaultStore` in LatticeKit; `AppModel` adds window state). Notes are still a read-only mock until M4. Snapshot and self-test runs use temp copies of `SampleVault/` (`APP_SAMPLE_VAULT`, set by the tools scripts); `APP_VAULT=<dir>` opens any folder without remembering it.
 
 ## Layout
 

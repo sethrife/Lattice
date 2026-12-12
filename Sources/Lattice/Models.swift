@@ -16,12 +16,60 @@ enum SidebarSelection: Hashable {
         case .recentlyDeleted: nil
         }
     }
+
+    var boardKind: BoardKind? {
+        switch self {
+        case .links: .links
+        case .files: .files
+        case .note, .recentlyDeleted: nil
+        }
+    }
 }
 
-/// App-wide state that menus, toolbars, and views share. In M1 it holds sample data in memory.
+/// A question that needs a name: new topic, note, or section, or a rename.
+struct NamePrompt: Identifiable {
+    enum Kind {
+        case newTopic
+        case newNote(Topic.ID)
+        case newSection(Topic.ID, BoardKind)
+        case renameTopic(Topic.ID)
+        case renameNote(Topic.ID, Note.ID)
+        case renameSection(Topic.ID, BoardKind, TileSection.ID)
+    }
+
+    let id = UUID()
+    let kind: Kind
+
+    var title: String {
+        switch kind {
+        case .newTopic: "New Topic"
+        case .newNote: "New Note"
+        case .newSection: "New Section"
+        case .renameTopic: "Rename Topic"
+        case .renameNote: "Rename Note"
+        case .renameSection: "Rename Section"
+        }
+    }
+
+    var actionTitle: String {
+        switch kind {
+        case .newTopic, .newNote, .newSection: "Create"
+        case .renameTopic, .renameNote, .renameSection: "Rename"
+        }
+    }
+}
+
+struct AlertMessage: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+}
+
+/// App-wide state that menus, toolbars, and views share. The vault's contents
+/// live in `store`; this adds the window state around them.
 @Observable
 final class AppModel {
-    var topics: [Topic] = []
+    private(set) var store: VaultStore?
     var expanded: Set<Topic.ID> = []
     var selection: SidebarSelection?
     var recentlyDeleted: [DeletedTile] = []
@@ -29,7 +77,19 @@ final class AppModel {
     var searchQuery = ""
     var editingTileID: Tile.ID?
     var highlightedTileID: Tile.ID?
+    var isAddingLink = false
+    var addLinkDraft = ""
     var showsWelcome = false
+    /// The path of a remembered vault that can't be found; the welcome screen offers to locate it.
+    var missingVaultPath: String?
+    var namePrompt: NamePrompt?
+    /// The name being typed into `namePrompt`'s field.
+    var nameDraft = ""
+    var topicToTrash: Topic.ID?
+    var alert: AlertMessage?
+    let favicons = FaviconCache()
+    @ObservationIgnored private var watcher: FileWatcher?
+    @ObservationIgnored private var sampleCopy: URL?
     /// Settings reopens on the last tab. Test and snapshot runs leave it alone.
     var settingsTab: SettingsTab = SettingsTab(rawValue: UserDefaults.standard.string(forKey: "settings.tab") ?? "") ?? .general {
         didSet { if !AppModel.isTestRun { UserDefaults.standard.set(settingsTab.rawValue, forKey: "settings.tab") } }
@@ -37,53 +97,293 @@ final class AppModel {
 
     static var isTestRun: Bool { Snapshot.isRequested || SelfTest.requested }
 
-    init(topics: [Topic]) {
-        load(topics)
+    private static let bookmarkKey = "vault.bookmark"
+    private static let pathKey = "vault.path"
+
+    /// Opens the remembered vault. Test runs open their own copy of the sample vault instead.
+    init() {
+        guard !Self.isTestRun else { return }
+        if let path = ProcessInfo.processInfo.environment["APP_VAULT"], !path.isEmpty {
+            openVault(URL(fileURLWithPath: path), remember: false)
+        } else {
+            restoreVault()
+        }
     }
 
-    /// Replaces everything with `topics` and resets the window state.
-    func load(_ topics: [Topic]) {
-        self.topics = topics
+    var topics: [Topic] { store?.topics ?? [] }
+
+    var vaultPath: String? {
+        store.map { ($0.root.path as NSString).abbreviatingWithTildeInPath }
+    }
+
+    func topic(_ id: Topic.ID) -> Topic? { store?.topic(id) }
+
+    /// The topic the sidebar selection is in.
+    var currentTopicID: Topic.ID? { selection?.topicID }
+
+    var selectedNote: (topic: Topic.ID, note: Note.ID)? {
+        if case .note(let topic, let note)? = selection { (topic, note) } else { nil }
+    }
+
+    // MARK: - Opening a vault
+
+    private func restoreVault() {
+        guard let data = UserDefaults.standard.data(forKey: Self.bookmarkKey) else { return }
+        var stale = false
+        let url = try? URL(resolvingBookmarkData: data, options: [.withoutUI], bookmarkDataIsStale: &stale)
+        var isDirectory: ObjCBool = false
+        guard let url, FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            missingVaultPath = UserDefaults.standard.string(forKey: Self.pathKey) ?? "your vault folder"
+            return
+        }
+        openVault(url, remember: stale)
+    }
+
+    /// Asks for a folder and opens it as the vault.
+    func chooseVault() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        panel.message = "Choose a folder for your notes, links, and files, or create a new one."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openVault(url)
+    }
+
+    func openVault(_ url: URL, remember: Bool = true) {
+        do {
+            // Test runs work on temp copies: deleting there must not fill the real Trash.
+            let trash: Vault.Trash? = Self.isTestRun ? { url in try FileManager.default.removeItem(at: url); return nil } : nil
+            let store = try VaultStore(vault: Vault(root: url, trash: trash))
+            self.store = store
+            watcher?.stop()
+            watcher = FileWatcher(root: store.root) { [weak self] paths in
+                Task { @MainActor in self?.outsideChanges(paths) }
+            }
+            watcher?.start()
+            favicons.open(cacheDirectory: store.root.appending(path: ".lattice/favicons"), fetches: !Self.isTestRun)
+            resetWindowState()
+            expanded = Set(store.expanded.filter { store.topic($0) != nil })
+            if expanded.isEmpty, let first = store.topics.first { expanded = [first.id] }
+            selection = store.topics.first { expanded.contains($0.id) }.map { .links($0.id) }
+            missingVaultPath = nil
+            if remember {
+                let bookmark = try url.bookmarkData()
+                UserDefaults.standard.set(bookmark, forKey: Self.bookmarkKey)
+                UserDefaults.standard.set((url.path as NSString).abbreviatingWithTildeInPath, forKey: Self.pathKey)
+            }
+        } catch {
+            alert = AlertMessage(title: "Couldn't open “\(url.lastPathComponent)”", message: error.localizedDescription)
+        }
+    }
+
+    /// Test and snapshot runs: a fresh temp copy of `APP_SAMPLE_VAULT`, so every run starts from the same files.
+    @discardableResult
+    func openSampleVault() -> Bool {
+        guard let source = ProcessInfo.processInfo.environment["APP_SAMPLE_VAULT"], !source.isEmpty else {
+            print("APP_SAMPLE_VAULT is not set: run tools/snap.sh or tools/selftest.sh")
+            return false
+        }
+        removeSampleCopy()
+        let copy = FileManager.default.temporaryDirectory.appending(path: "Lattice-sample-\(UUID().uuidString)")
+        do {
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: source), to: copy)
+        } catch {
+            print("Couldn't copy the sample vault: \(error.localizedDescription)")
+            return false
+        }
+        sampleCopy = copy
+        openVault(copy, remember: false)
+        return store != nil
+    }
+
+    func removeSampleCopy() {
+        watcher?.stop()
+        if let sampleCopy { try? FileManager.default.removeItem(at: sampleCopy) }
+        sampleCopy = nil
+    }
+
+    /// Snapshot of the "can't find your vault" screen.
+    func closeVault(missing path: String?) {
+        watcher?.stop()
+        watcher = nil
+        store = nil
+        resetWindowState()
+        selection = nil
+        missingVaultPath = path
+    }
+
+    private func resetWindowState() {
         recentlyDeleted = []
         isSearchPresented = false
         searchQuery = ""
         editingTileID = nil
         highlightedTileID = nil
+        isAddingLink = false
+        namePrompt = nil
+        topicToTrash = nil
         showsWelcome = false
-        expanded = Set(topics.prefix(1).map(\.id))
-        selection = topics.first.map { .links($0.id) }
     }
 
-    func topic(_ id: Topic.ID) -> Topic? {
-        topics.first { $0.id == id }
+    private func outsideChanges(_ paths: [String]) {
+        guard perform("reload the vault", { try $0.applyExternalChanges(paths) }) == true else { return }
+        repairSelection()
     }
+
+    /// After a reload, rename, or delete: drop what no longer exists.
+    func repairSelection() {
+        expanded = expanded.filter { topic($0) != nil }
+        switch selection {
+        case .links(let id)?, .files(let id)?:
+            if topic(id) == nil { selection = topics.first.map { .links($0.id) } }
+        case .note(let topicID, let noteID)?:
+            if let topic = topic(topicID) {
+                if !topic.notes.contains(where: { $0.id == noteID }) { selection = .links(topicID) }
+            } else {
+                selection = topics.first.map { .links($0.id) }
+            }
+        case .recentlyDeleted?, nil:
+            break
+        }
+    }
+
+    /// Runs a store change; on failure shows an alert that says what failed and why.
+    @discardableResult
+    private func perform<T>(_ what: String, _ action: (VaultStore) throws -> T) -> T? {
+        guard let store else { return nil }
+        do {
+            return try action(store)
+        } catch {
+            alert = AlertMessage(title: "Couldn't \(what)", message: error.localizedDescription)
+            return nil
+        }
+    }
+
+    // MARK: - Sidebar
 
     func isExpanded(_ id: Topic.ID) -> Bool { expanded.contains(id) }
 
     func setExpanded(_ id: Topic.ID, _ isOn: Bool) {
         if isOn { expanded.insert(id) } else { expanded.remove(id) }
+        perform("save the sidebar") { try $0.setExpanded(expanded.sorted()) }
     }
 
     func toggle(_ id: Topic.ID) { setExpanded(id, !isExpanded(id)) }
+
+    // MARK: - Topics and notes
+
+    func ask(_ kind: NamePrompt.Kind) {
+        let text: String = switch kind {
+        case .renameTopic(let id): id
+        case .renameNote(_, let id): (id as NSString).deletingPathExtension
+        case .renameSection(let topic, let board, let id): self.topic(topic)?[board].sections.first { $0.id == id }?.title ?? ""
+        case .newTopic, .newNote, .newSection: ""
+        }
+        nameDraft = text
+        namePrompt = NamePrompt(kind: kind)
+    }
+
+    func submit(_ prompt: NamePrompt) {
+        let name = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        namePrompt = nil
+        guard !name.isEmpty else { return }
+        switch prompt.kind {
+        case .newTopic:
+            if let id = perform("create the topic", { try $0.createTopic(named: name) }) {
+                setExpanded(id, true)
+                selection = .links(id)
+            }
+        case .newNote(let topic):
+            if let id = perform("create the note", { try $0.createNote(titled: name, in: topic) }) {
+                setExpanded(topic, true)
+                selection = .note(topic, id)
+            }
+        case .newSection(let topic, let kind):
+            perform("add the section") { try $0.addSection(name, kind: kind, in: topic) }
+        case .renameTopic(let id):
+            guard let newID = perform("rename the topic", { try $0.renameTopic(id, to: name) }), newID != id else { return }
+            if expanded.remove(id) != nil { expanded.insert(newID) }
+            selection = switch selection {
+            case .links(id)?: .links(newID)
+            case .files(id)?: .files(newID)
+            case .note(id, let note)?: .note(newID, note)
+            default: selection
+            }
+            repairSelection()
+        case .renameNote(let topic, let id):
+            guard let newID = perform("rename the note", { try $0.renameNote(id, in: topic, to: name) }) else { return }
+            if selection == .note(topic, id) { selection = .note(topic, newID) }
+        case .renameSection(let topic, let kind, let id):
+            perform("rename the section") { try $0.renameSection(id, to: name, kind: kind, in: topic) }
+        }
+    }
+
+    /// Topics go to the Trash only after the confirmation `topicToTrash` shows.
+    func trashTopic(_ id: Topic.ID) {
+        topicToTrash = nil
+        perform("move “\(id)” to the Trash") { try $0.trashTopic(id) }
+        repairSelection()
+    }
+
+    func trashNote(_ id: Note.ID, in topic: Topic.ID) {
+        perform("move the note to the Trash") { try $0.trashNote(id, in: topic) }
+        repairSelection()
+    }
+
+    /// A drop on a topic's row: a topic takes its place; a note moves into it.
+    func drop(_ items: [DragItem], onTopic target: Topic.ID) -> Bool {
+        guard let item = items.first else { return false }
+        switch item {
+        case .topic(let id):
+            perform("move the topic") { try $0.moveTopic(id, onto: target) }
+        case .note(let topic, let note):
+            guard topic != target else { return false }
+            moveNote(note, from: topic, to: target, onto: nil)
+        case .tile:
+            return false
+        }
+        return true
+    }
+
+    /// A drop on a note's row: a note takes its place, from this topic or another.
+    func drop(_ items: [DragItem], onNote target: Note.ID, in topic: Topic.ID) -> Bool {
+        guard case .note(let source, let note)? = items.first else { return false }
+        moveNote(note, from: source, to: topic, onto: target)
+        return true
+    }
+
+    private func moveNote(_ note: Note.ID, from source: Topic.ID, to destination: Topic.ID, onto target: Note.ID?) {
+        guard let newID = perform("move the note", { try $0.moveNote(note, from: source, to: destination, onto: target) }) else { return }
+        if selection == .note(source, note) { selection = .note(destination, newID) }
+        if source != destination { setExpanded(destination, true) }
+    }
+
+    func showInFinder(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func topicURL(_ id: Topic.ID) -> URL? { store?.vault.topicURL(id) }
+
+    func noteURL(_ id: Note.ID, in topic: Topic.ID) -> URL? { store?.vault.noteURL(id, in: topic) }
+
+    // MARK: - Tiles
 
     func tileID(titled title: String, kind: BoardKind, in topicID: Topic.ID) -> Tile.ID? {
         topic(topicID)?[kind].allTiles.first { $0.title == title }?.id
     }
 
     func setDefaultSize(_ size: TileSize, for kind: BoardKind, in topicID: Topic.ID) {
-        mutate(topicID) { $0[kind].defaultSize = size }
+        perform("change the tile size") { try $0.setDefaultSize(size, kind: kind, in: topicID) }
     }
 
     func updateTile(_ tile: Tile, kind: BoardKind, in topicID: Topic.ID) {
-        mutate(topicID) { $0[kind].update(tile) }
+        perform("save “\(tile.displayTitle)”") { try $0.updateTile(tile, kind: kind, in: topicID) }
     }
 
-    /// Links and linked files go to Recently Deleted. Copied files go to the
-    /// Trash in M5; the prototype only removes their tile.
+    /// Links and linked files go to Recently Deleted; a copied file goes to the Trash.
     func deleteTile(_ tileID: Tile.ID, kind: BoardKind, in topicID: Topic.ID) {
-        var removed: RemovedTile?
-        mutate(topicID) { removed = $0[kind].remove(tileID: tileID) }
-        guard let removed else { return }
+        guard let removed = perform("delete the tile", { try $0.removeTile(tileID, kind: kind, in: topicID) }) ?? nil else { return }
         if editingTileID == tileID { editingTileID = nil }
         if case .copiedFile = removed.tile.target { return }
         recentlyDeleted.insert(DeletedTile(removed: removed, topicID: topicID, kind: kind), at: 0)
@@ -91,21 +391,91 @@ final class AppModel {
 
     func restore(_ ids: Set<DeletedTile.ID>) {
         for item in recentlyDeleted where ids.contains(item.id) {
-            mutate(item.topicID) { $0[item.kind].restore(item.removed) }
+            guard topic(item.topicID) != nil else {
+                alert = AlertMessage(title: "Couldn't restore “\(item.removed.tile.displayTitle)”",
+                                     message: "The topic “\(item.topicID)” no longer exists.")
+                continue
+            }
+            if perform("restore “\(item.removed.tile.displayTitle)”", { try $0.restore(item.removed, kind: item.kind, in: item.topicID) }) != nil {
+                recentlyDeleted.removeAll { $0.id == item.id }
+            }
         }
-        recentlyDeleted.removeAll { ids.contains($0.id) }
     }
 
     func deletePermanently(_ ids: Set<DeletedTile.ID>) {
         recentlyDeleted.removeAll { ids.contains($0.id) }
     }
 
-    /// Opens a link in the default browser, or a linked file in its default app.
-    func open(_ tile: Tile) {
-        switch tile.target {
-        case .web(let url), .linkedFile(let url): NSWorkspace.shared.open(url)
-        case .copiedFile: NSSound.beep() // Copied files exist on disk from M5.
+    /// A drop on a tile (it takes that tile's place) or on a section (it goes to the end).
+    func drop(_ items: [DragItem], kind: BoardKind, in topicID: Topic.ID, section: String?, onto target: Tile.ID?) -> Bool {
+        guard case .tile(let itemKind, let itemTopic, let id)? = items.first,
+              itemKind == kind.rawValue, itemTopic == topicID else { return false }
+        perform("move the tile") { try $0.moveTile(id, kind: kind, in: topicID, toSection: section, onto: target) }
+        return true
+    }
+
+    func removeSection(_ id: TileSection.ID, kind: BoardKind, in topicID: Topic.ID) {
+        perform("delete the section") { try $0.removeSection(id, kind: kind, in: topicID) }
+    }
+
+    func moveSection(_ id: TileSection.ID, by offset: Int, kind: BoardKind, in topicID: Topic.ID) {
+        perform("move the section") { try $0.moveSection(id, by: offset, kind: kind, in: topicID) }
+    }
+
+    // MARK: - Adding links
+
+    /// Shows the current topic's Links with the Add Link popover, filled in from a copied URL.
+    func beginAddLink() {
+        guard let topicID = currentTopicID else { return }
+        if selection != .links(topicID) { selection = .links(topicID) }
+        let copied = AppModel.isTestRun ? nil : NSPasteboard.general.string(forType: .string)
+        addLinkDraft = copied.flatMap { Self.linkURL(from: $0)?.absoluteString } ?? ""
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            isAddingLink = true
         }
+    }
+
+    /// Adds the link at once with its host as the title, then swaps in the page title when it arrives.
+    func addLink(_ text: String, in topicID: Topic.ID) {
+        guard let url = Self.linkURL(from: text) else {
+            NSSound.beep()
+            return
+        }
+        isAddingLink = false
+        guard let id = perform("add the link", { try $0.addLink(url, in: topicID) }) else { return }
+        highlightedTileID = id
+        let placeholder = url.host() ?? url.absoluteString
+        Task { @MainActor in
+            guard let title = await favicons.fetchTitle(url),
+                  editingTileID != id,
+                  var tile = topic(topicID)?.links.tile(id: id), tile.title == placeholder else { return }
+            tile.title = title
+            updateTile(tile, kind: .links, in: topicID)
+        }
+    }
+
+    /// "example.com/page" becomes https://example.com/page. Any URL with a scheme is kept as is.
+    static func linkURL(from text: String) -> URL? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { return nil }
+        if trimmed.contains("://") {
+            return URL(string: trimmed).flatMap { $0.scheme == nil ? nil : $0 }
+        }
+        guard let url = URL(string: "https://" + trimmed), let host = url.host(), host.contains(".") || host == "localhost" else { return nil }
+        return url
+    }
+
+    // MARK: - Opening
+
+    /// Opens a link in the default browser, or a file in its default app.
+    func open(_ tile: Tile, in topicID: Topic.ID) {
+        guard let url = store?.fileURL(for: tile, in: topicID) ?? tile.webURL else { return }
+        if url.isFileURL, !FileManager.default.fileExists(atPath: url.path) {
+            alert = AlertMessage(title: "Can't find “\(tile.displayTitle)”", message: "\(url.path) was moved or deleted.")
+            return
+        }
+        NSWorkspace.shared.open(url)
     }
 
     /// Shows a search result: the note, or the tile's board with the tile highlighted.
@@ -127,7 +497,7 @@ final class AppModel {
             open(hit)
             return
         }
-        open(tile)
+        open(tile, in: hit.topicID)
         closeSearch()
     }
 
@@ -135,9 +505,10 @@ final class AppModel {
         isSearchPresented = false
         searchQuery = ""
     }
+}
 
-    private func mutate(_ id: Topic.ID, _ change: (inout Topic) -> Void) {
-        guard let i = topics.firstIndex(where: { $0.id == id }) else { return }
-        change(&topics[i])
+extension Tile {
+    var webURL: URL? {
+        if case .web(let url) = target { url } else { nil }
     }
 }
