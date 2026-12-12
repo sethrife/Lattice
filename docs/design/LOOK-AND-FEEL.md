@@ -37,7 +37,8 @@ Later milestones must match this. Changing anything here needs the user's OK.
 - Screenshots: `note-*` and `note-editing-*` in `approved/`.
 
 ## Work Mac check
-- Pending: run the release zip (now `dist/Lattice-1.0.0.zip`) on the work Mac (macOS 26.7.3) after the repo is pushed and the release is published. Locally, a simulated download is blocked by Gatekeeper as expected and runs after approval.
+- 2026-12-12: 1.0.0 opens on the work Mac (macOS 26.7.3). Open Anyway asks for an administrator password there, so the Terminal step (`xattr -dr com.apple.quarantine`) is the way in; the install steps and release notes say so.
+- Pending: 1.1.0 with real notes on the work Mac.
 
 ## Approved screenshots
 `docs/design/approved/` — one light and one dark PNG per screen.
