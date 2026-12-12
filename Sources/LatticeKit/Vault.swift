@@ -57,6 +57,7 @@ public final class Vault {
 
     var stateURL: URL { root.appending(path: ".lattice/state.json") }
     var bookmarksURL: URL { root.appending(path: ".lattice/bookmarks.json") }
+    var deletedTilesURL: URL { root.appending(path: ".lattice/deleted-tiles.md") }
 
     public func topicURL(_ topic: Topic.ID) -> URL {
         root.appending(path: topic, directoryHint: .isDirectory)
@@ -298,6 +299,47 @@ public final class Vault {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try write(try encoder.encode(bookmarks), to: bookmarksURL)
+    }
+
+    // MARK: - Undoing deletes
+
+    /// Why something couldn't be put back. Nothing is ever overwritten.
+    public enum PutBackError: LocalizedError {
+        case notInTrash(String)
+        case occupied(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .notInTrash(let name): "“\(name)” is no longer in the Trash, so it can’t be put back."
+            case .occupied(let name): "Something named “\(name)” is already where it was, so it wasn’t put back."
+            }
+        }
+    }
+
+    /// Moves a trashed note, file, or topic folder back to where it was.
+    public func putBack(_ trashed: URL?, to original: URL) throws {
+        let name = original.hasDirectoryPath ? original.lastPathComponent : original.deletingPathExtension().lastPathComponent
+        guard let trashed, fileManager.fileExists(atPath: trashed.path) else { throw PutBackError.notInTrash(name) }
+        guard !fileManager.fileExists(atPath: original.path) else { throw PutBackError.occupied(name) }
+        try fileManager.createDirectory(at: original.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try move(trashed, to: original)
+    }
+
+    /// After a topic comes back from the Trash: its place in the list, note order, and expansion.
+    public func restoreTopicState(_ id: Topic.ID, index: Int, noteOrder: [String]?, expanded: Bool) throws {
+        state.topicOrder = Self.moving(id, to: index, in: try topicNames())
+        if let noteOrder { state.noteOrder[id] = noteOrder }
+        if expanded, !state.expanded.contains(id) { state.expanded.append(id) }
+        try saveState()
+    }
+
+    /// `.lattice/deleted-tiles.md`, the Recently Deleted list (spec §5.0).
+    public func readDeletedTiles() -> String? {
+        try? String(contentsOf: deletedTilesURL, encoding: .utf8)
+    }
+
+    public func writeDeletedTiles(_ text: String) throws {
+        try write(Data(text.utf8), to: deletedTilesURL)
     }
 
     /// Moves a file inside a topic (like `files/runbook.pdf`) to the Trash; returns where it went.

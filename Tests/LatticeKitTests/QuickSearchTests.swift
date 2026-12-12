@@ -66,3 +66,28 @@ private let topics: [Topic] = [
 func plainLines(_ input: String, expected: String) {
     #expect(QuickSearch.plainLine(input) == expected)
 }
+
+@Test func everyWordMustMatchSomewhere() {
+    #expect(QuickSearch.search("tag release", in: topics).map(\.title) == ["deploy-steps"])
+    #expect(QuickSearch.search("tag nothing", in: topics).isEmpty)
+    #expect(QuickSearch.search("prod lattice.example", in: topics).map(\.title) == ["Prod"])
+}
+
+@Test func accentsAndWidthDontMatter() {
+    let cafe = [Topic(name: "Food", notes: [Note(fileName: "café.md", body: "Ｃrème brûlée")])]
+    #expect(QuickSearch.search("cafe", in: cafe).count == 1)
+    #expect(QuickSearch.search("creme brulee", in: cafe).first?.detail == "Ｃrème brûlée")
+}
+
+@Test func refreshOnlyFoldsChangedNotes() {
+    let index = SearchIndex()
+    index.refresh(topics)
+    #expect(index.foldedBodies == 2)
+    index.refresh(topics)
+    #expect(index.foldedBodies == 2)
+    var changed = topics
+    changed[0].notes[0].body += "\n3. Announce it"
+    index.refresh(changed)
+    #expect(index.foldedBodies == 3)
+    #expect(index.search("announce").first?.detail == "3. Announce it")
+}

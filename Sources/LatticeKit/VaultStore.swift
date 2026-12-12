@@ -8,12 +8,16 @@ import Observation
 @MainActor @Observable
 public final class VaultStore {
     public let vault: Vault
-    public private(set) var topics: [Topic] = []
-    @ObservationIgnored private var boards: [String: TileFile] = [:]
+    public internal(set) var topics: [Topic] = []
+    /// Deleted link and linked-file tiles, newest first (`.lattice/deleted-tiles.md`).
+    public internal(set) var recentlyDeleted: [DeletedTile] = []
+    @ObservationIgnored var boards: [String: TileFile] = [:]
 
-    public init(vault: Vault) throws {
+    /// Loads the vault. Recently Deleted entries older than 30 days are removed.
+    public init(vault: Vault, now: Date = .now) throws {
         self.vault = vault
         try syncTopics(reloading: nil)
+        try loadRecentlyDeleted(now: now)
     }
 
     public var root: URL { vault.root }
@@ -52,7 +56,7 @@ public final class VaultStore {
 
     /// Puts `topics` in the vault's order, reading the topics in `reloading`
     /// (nil: all) and any that are new. Unchanged topics keep their tile IDs.
-    private func syncTopics(reloading changed: Set<Topic.ID>?) throws {
+    func syncTopics(reloading changed: Set<Topic.ID>?) throws {
         let names = try vault.topicNames()
         let current = Dictionary(topics.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         topics = try names.map { id in
@@ -88,7 +92,7 @@ public final class VaultStore {
         try vault.noteNames(in: topic).map { Note(fileName: $0, body: try vault.readNote($0, in: topic)) }
     }
 
-    private func reloadNotes(_ topic: Topic.ID) throws {
+    func reloadNotes(_ topic: Topic.ID) throws {
         guard let i = topics.firstIndex(where: { $0.id == topic }) else { return }
         topics[i].notes = try readNotes(topic)
     }
@@ -349,10 +353,10 @@ public final class VaultStore {
         }
     }
 
-    private func key(_ kind: BoardKind, _ topic: Topic.ID) -> String { "\(kind.rawValue)/\(topic)" }
+    func key(_ kind: BoardKind, _ topic: Topic.ID) -> String { "\(kind.rawValue)/\(topic)" }
 
     /// Changes a board's file, writes it, and only then updates what the UI shows.
-    private func edit(_ kind: BoardKind, in topic: Topic.ID, _ change: (inout TileFile) -> Void) throws {
+    func edit(_ kind: BoardKind, in topic: Topic.ID, _ change: (inout TileFile) -> Void) throws {
         let k = key(kind, topic)
         var file = boards[k] ?? .empty(kind: kind)
         change(&file)
