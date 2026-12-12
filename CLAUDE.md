@@ -2,7 +2,7 @@
 
 A native macOS app (SwiftUI, macOS 26+) for work notes, links, and files, stored as plain files in a vault folder.
 Spec: `docs/superpowers/specs/2026-12-11-lattice-design.md`. Roadmap: `docs/superpowers/plans/2026-12-11-lattice-roadmap.md`.
-**Status:** M4 built (editor typography awaiting the user's sign-off): real vault (`VaultStore`), CodeMirror note editor (`editor/` → `Resources/Editor`, hosted by `Notes/EditorController.swift`). Snapshot and self-test runs use temp copies of `SampleVault/` (`APP_SAMPLE_VAULT`, set by the tools scripts); `APP_VAULT=<dir>` opens any folder without remembering it.
+**Status:** M4 done (editor signed off), M5 Files next: real vault (`VaultStore`), CodeMirror note editor (`editor/` → `Resources/Editor`, hosted by `Notes/EditorController.swift`). Snapshot and self-test runs use temp copies of `SampleVault/` (`APP_SAMPLE_VAULT`, set by the tools scripts); `APP_VAULT=<dir>` opens any folder without remembering it.
 
 ## Layout
 

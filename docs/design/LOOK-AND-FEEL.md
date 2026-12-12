@@ -25,9 +25,15 @@ Later milestones must match this. Changing anything here needs the user's OK.
 - ⌘K: Liquid Glass panel 560 wide, 72 pt from the top, results grouped Notes / Links / Files.
 - Recently Deleted: list with icon, title, subtitle, "Topic › Section", relative date.
 
-## Notes (target for the M4 editor)
-- Text column max 720, 32 pt side margins; H1 `.largeTitle` bold, H2 `.title2` bold, H3 `.title3` semibold.
-- Checklists: accent `checkmark.square.fill`, done items struck through and secondary. Code: monospaced callout on a quaternary fill, radius 8. Wiki-links in the accent color.
+## Notes editor — signed off 2026-12-11 (M4, build 85255d7 + e195314)
+- CodeMirror 6 in `Resources/Editor/editor.html` (CSS) and `editor/src/` (behavior). Body 13 pt system font, line height 1.6; text column max 720, 32 pt side margins, 24 pt top.
+- Headings: H1 26 pt bold, H2 17 pt bold, H3 15 pt semibold, H4–6 13 pt semibold.
+- Live formatting: Markdown symbols hidden away from the cursor's line; on it they show in the tertiary label color. An unfocused note shows no symbols.
+- Checklists: 13 pt rounded box; done = accent fill with a white check, text struck through and secondary; rows 27 pt apart.
+- Code: SF Mono 12 pt on a 6 % label fill, radius 8; fences hidden away from the cursor; Xcode default syntax colors (light and dark).
+- Tables: full column width, 1 pt separator outline, radius 8, header row semibold with a separator under it, no cell borders.
+- Links and resolved wiki-links in the accent color; unresolved wiki-links at 60 % with a dotted underline. Quotes: 3 pt separator bar, secondary text. Images inline, radius 8, max 480 pt tall.
+- Screenshots: `note-*` and `note-editing-*` in `approved/`.
 
 ## Work Mac check
 - Pending: run `dist/Lattice-0.1.0.zip` on the work Mac (macOS 26.7.3) after the repo is pushed and v0.1.0 is published. Locally, a simulated download is blocked by Gatekeeper as expected and runs after approval.
