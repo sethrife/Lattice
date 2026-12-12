@@ -120,6 +120,20 @@ final class EditorController: NSObject, WKScriptMessageHandler, WKNavigationDele
     }
 
     /// Puts keyboard focus in the editor, with the cursor at the end of `line` (snapshots).
+    /// A new note: put the cursor in it once it's on screen, so typing starts the note.
+    func focusWhenShown() {
+        wantsFocus = true
+        focusIfWanted()
+    }
+
+    private var wantsFocus = false
+
+    fileprivate func focusIfWanted() {
+        guard wantsFocus, isReady, webView.window != nil else { return }
+        wantsFocus = false
+        focus()
+    }
+
     func focus(line: Int? = nil) {
         webView.window?.makeFirstResponder(webView)
         if let line { call("lattice.setCursorLine(n)", ["n": line]) } else { call("lattice.focus()", [:]) }
@@ -202,6 +216,7 @@ final class EditorController: NSObject, WKScriptMessageHandler, WKNavigationDele
         case "ready":
             isReady = true
             sendLoad()
+            focusIfWanted()
         case "changed":
             guard let text = body["text"] as? String, let current,
                   body["noteId"] as? String == "\(current.topic)/\(current.note)" else { return }
@@ -314,7 +329,8 @@ struct NoteEditorView: NSViewRepresentable {
     let controller: EditorController
 
     func makeNSView(context: Context) -> NSView {
-        let container = NSView()
+        let container = EditorHost()
+        container.onWindow = { [controller] in controller.focusIfWanted() }
         controller.webView.removeFromSuperview()
         controller.webView.frame = container.bounds
         controller.webView.autoresizingMask = [.width, .height]
@@ -327,6 +343,16 @@ struct NoteEditorView: NSViewRepresentable {
             controller.webView.frame = nsView.bounds
             nsView.addSubview(controller.webView)
         }
+    }
+}
+
+/// Tells the controller when the editor lands in the window (a new note waits for that to focus).
+private final class EditorHost: NSView {
+    var onWindow: (() -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { onWindow?() }
     }
 }
 

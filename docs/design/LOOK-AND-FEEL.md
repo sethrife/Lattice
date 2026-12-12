@@ -7,6 +7,7 @@ Later milestones must match this. Changing anything here needs the user's OK.
 ## Window
 - Two panes: expandable topic tree | detail. Sidebar width 200–360 (ideal 240).
 - Sidebar icons: topic `square.stack`, Links `pin`, Files `folder`, note `doc.text`, Recently Deleted `trash` with a count badge.
+- Add buttons, icon only, at the sidebar's bottom: **New Topic** (`rectangle.stack.badge.plus`) always; **New Note** (`doc.badge.plus`) and **Add Link** (`link.badge.plus`, opens the Add Link box on the topic's Links board) beside it only while a topic is selected. Borderless, large image scale, hover help names the shortcut. An empty vault shows "No Topics Yet" with a **New Topic** button.
 - App icon: four white rounded tiles joined by a cross of bars, on a blue-teal gradient (`Icon/AppIcon.icon`).
 - Accent: `ThemeStore.defaultID` = `system` (follows the Mac), changeable in Settings → Appearance.
 

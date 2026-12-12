@@ -55,6 +55,15 @@ struct DetailView: View {
             ContentUnavailableView(notes == model.sidebarSelection.count ? "\(notes) Notes Selected" : "\(model.sidebarSelection.count) Items Selected",
                                    systemImage: "doc.on.doc",
                                    description: Text(notes > 0 ? "Press Delete to move them to the Trash." : "Choose one item to see it."))
+        case nil where model.topics.isEmpty:
+            ContentUnavailableView {
+                Label("No Topics Yet", systemImage: "square.stack")
+            } description: {
+                Text("A topic holds the links, files, and notes for one subject.")
+            } actions: {
+                Button("New Topic") { model.ask(.newTopic) }
+                    .buttonStyle(.borderedProminent)
+            }
         case nil:
             ContentUnavailableView("Choose a Topic", systemImage: "sidebar.left",
                                    description: Text("Open a topic in the sidebar to see its links, files, and notes."))

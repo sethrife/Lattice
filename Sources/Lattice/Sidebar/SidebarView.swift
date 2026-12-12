@@ -3,6 +3,7 @@ import LatticeKit
 
 /// Topics as an expandable tree: each opens to Links, Files, then its notes.
 /// Drag a topic onto another to reorder; drag a note onto a note or a topic to move it.
+/// At the bottom: New Topic, always there, and New Note and Add Link while a topic is selected.
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
 
@@ -31,7 +32,9 @@ struct SidebarView: View {
                     .tag(SidebarSelection.recentlyDeleted)
             }
         }
+        .id(model.store?.vault.root) // a new vault gets a new list: no rows left over from the last one
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) { addButtons }
         .onDeleteCommand { model.deleteSelection() }
         .contextMenu {
             Button("New Topic…") { model.ask(.newTopic) }
@@ -42,6 +45,27 @@ struct SidebarView: View {
                     .help("Search everything (Command-K)")
             }
         }
+    }
+
+    /// New Topic, always there; New Note and Add Link beside it while a topic is selected.
+    private var addButtons: some View {
+        HStack(spacing: Space.md) {
+            Button("New Topic", systemImage: "rectangle.stack.badge.plus") { model.ask(.newTopic) }
+                .disabled(model.store == nil)
+                .help("New Topic (Shift-Command-N)")
+            if let id = model.currentTopicID {
+                Button("New Note", systemImage: "doc.badge.plus") { model.ask(.newNote(id)) }
+                    .help("New Note in “\(id)” (Command-N)")
+                Button("Add Link", systemImage: "link.badge.plus") { model.beginAddLink() }
+                    .help("Add Link to “\(id)” (Command-L)")
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .imageScale(.large)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Space.lg)
+        .padding(.vertical, Space.md)
     }
 
     private func expansion(_ id: Topic.ID) -> Binding<Bool> {

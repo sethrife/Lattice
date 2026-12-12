@@ -20,6 +20,19 @@ extension SelfTest {
         }
         model.banner = nil
 
+        // A new note opens with the cursor in it, ready to type.
+        model.selection = .links("Onboarding")
+        await wait(300)
+        model.ask(.newNote("Onboarding"))
+        model.nameDraft = "Fresh start"
+        if let prompt = model.namePrompt { model.submit(prompt) }
+        await wait(1000)
+        let responder = model.editor.webView.window?.firstResponder as? NSView
+        check("a new note opens ready to type",
+              model.selectedNote?.topic == "Onboarding" && model.selectedNote?.note != "first-week.md"
+                && responder?.isDescendant(of: model.editor.webView) == true,
+              "selection \(String(describing: model.selection)), first responder \(String(describing: responder))")
+
         // A note that can't be saved: it and its folder are read-only.
         model.selection = .note("Onboarding", "first-week.md")
         await wait(600)

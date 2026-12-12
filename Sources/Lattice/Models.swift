@@ -448,6 +448,7 @@ final class AppModel {
             if let id = perform("create the note", { try $0.createNote(titled: name, in: topic) }) {
                 setExpanded(topic, true)
                 selection = .note(topic, id)
+                editor.focusWhenShown()
             }
         case .newSection(let topic, let kind):
             perform("add the section") { try $0.addSection(name, kind: kind, in: topic) }

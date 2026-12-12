@@ -21,6 +21,7 @@ enum PrototypeScreen: String, CaseIterable {
     case banner
     case notesSelected = "notes-selected"
     case empty
+    case emptyVault = "empty-vault"
 
     /// Puts the model into this screen's state, starting from a fresh copy of the sample vault
     /// with the Lattice topic open.
@@ -75,6 +76,10 @@ enum PrototypeScreen: String, CaseIterable {
         case .empty:
             model.setExpanded("Ideas", true)
             model.selection = .links("Ideas")
+        case .emptyVault:
+            let folder = FileManager.default.temporaryDirectory.appending(path: "Lattice-empty-\(UUID().uuidString)")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            _ = model.openVault(folder, remember: false)
         }
     }
 }
