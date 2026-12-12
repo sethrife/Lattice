@@ -9,7 +9,7 @@
 
 **If step 5 has no "Open Anyway" button** (your company may have turned it off), open Terminal and run:
 
-    xattr -d com.apple.quarantine ~/Apps/Lattice.app
+    xattr -dr com.apple.quarantine ~/Apps/Lattice.app
 
 Then double-click Lattice again. This only changes your own copy of the app and doesn't need admin rights.
 

@@ -1,6 +1,17 @@
 # Lattice 1.0
 
-Lattice keeps your work notes, links, and files as plain files in a folder you choose, so they stay readable in any text editor (or Obsidian). It runs from any folder, with no admin rights. Install: see [INSTALL.md](INSTALL.md).
+Lattice keeps your work notes, links, and files as plain files in a folder you choose, so they stay readable in any text editor (or Obsidian). It runs from any folder, with no admin rights.
+
+## Installing
+
+1. Unzip `Lattice-1.0.0.zip` and drag `Lattice.app` into a folder of your own, like `~/Apps`.
+2. Double-click it. macOS says it can't verify Lattice, because the app isn't notarized by Apple. Click **Done**, not Move to Trash.
+3. Open **System Settings → Privacy & Security**, scroll down to "Lattice was blocked…", click **Open Anyway**, and confirm with your password.
+4. If there's no **Open Anyway** button, or it asks for an admin password you don't have, run this in Terminal, then double-click Lattice again:
+
+       xattr -dr com.apple.quarantine ~/Apps/Lattice.app
+
+   This changes only your own copy of the app and needs no admin rights.
 
 ## What's in 1.0
 
@@ -14,6 +25,5 @@ Lattice keeps your work notes, links, and files as plain files in a folder you c
 
 ## Good to know
 
-- Unsigned build: the first launch needs **Open Anyway** in System Settings → Privacy & Security (see INSTALL.md).
 - Everything lives in your vault folder. Lattice's own settings are in the hidden `.lattice/` folder inside it.
 - Requires macOS 26 or later. Universal (Apple silicon and Intel).
