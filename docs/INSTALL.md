@@ -7,7 +7,7 @@
 5. Open **System Settings → Privacy & Security**, scroll down to "Lattice was blocked…", click **Open Anyway**, and confirm with your login password.
 6. Lattice opens. From now on it opens normally.
 
-**If step 5 has no "Open Anyway" button** (your company may have turned it off), open Terminal and run:
+**If step 5 has no "Open Anyway" button, or it asks for an administrator password** (usual on a work Mac), open Terminal and run:
 
     xattr -dr com.apple.quarantine ~/Apps/Lattice.app
 
