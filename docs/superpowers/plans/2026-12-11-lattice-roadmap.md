@@ -14,4 +14,6 @@ The spec covers several pieces that can be built and tested on their own, so the
 | M6 | Search and deletion | `SearchIndex` behind ⌘K; `DeletionService` with ⌫, multi-select, undo/redo, Trash, Recently Deleted (30-day purge). | Self-test passes with every deletion path. |
 | M7 | Hardening and 1.0 | Error banners, a missing vault, write failures, performance pass on a 2,000-note vault, release 1.0. | 1.0 runs on the work Mac with your real notes. |
 
-M1's plan: `docs/superpowers/plans/2026-12-11-m1-shell-and-look.md`.
+M1's plan: `docs/superpowers/plans/2026-12-11-m1-shell-and-look.md`; each later milestone has its own plan next to it.
+
+**Status (2026-12-11):** M1–M7 built and checked on the development Mac; look and editor signed off; `dist/Lattice-1.0.0.zip` built locally. Two gates wait on the work Mac: M1's "the release zip opens there" and M7's "1.0 runs there with your real notes", after you push and publish.

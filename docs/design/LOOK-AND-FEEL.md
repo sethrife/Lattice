@@ -36,7 +36,7 @@ Later milestones must match this. Changing anything here needs the user's OK.
 - Screenshots: `note-*` and `note-editing-*` in `approved/`.
 
 ## Work Mac check
-- Pending: run `dist/Lattice-0.1.0.zip` on the work Mac (macOS 26.7.3) after the repo is pushed and v0.1.0 is published. Locally, a simulated download is blocked by Gatekeeper as expected and runs after approval.
+- Pending: run the release zip (now `dist/Lattice-1.0.0.zip`) on the work Mac (macOS 26.7.3) after the repo is pushed and the release is published. Locally, a simulated download is blocked by Gatekeeper as expected and runs after approval.
 
 ## Approved screenshots
 `docs/design/approved/` — one light and one dark PNG per screen.

@@ -2,7 +2,7 @@
 
 A native macOS app (SwiftUI, macOS 26+) for work notes, links, and files, stored as plain files in a vault folder.
 Spec: `docs/superpowers/specs/2026-12-11-lattice-design.md`. Roadmap: `docs/superpowers/plans/2026-12-11-lattice-roadmap.md`.
-**Status:** M6 done (search index, ⌫ with multi-select, undo/redo, Recently Deleted on disk); M7 hardening and 1.0 next. Real vault (`VaultStore`, deletion in `VaultStore+Deletion.swift`), CodeMirror note editor (`editor/` → `Resources/Editor`, hosted by `Notes/EditorController.swift`). Snapshot and self-test runs use temp copies of `SampleVault/` (`APP_SAMPLE_VAULT`, set by the tools scripts, which also keep your own app settings) and a temp Trash; `APP_VAULT=<dir>` opens any folder without remembering it.
+**Status:** 1.0.0 built (M1–M7). Waiting on the work-Mac check after the user publishes. Real vault (`VaultStore`, deletion in `VaultStore+Deletion.swift`), CodeMirror note editor (`editor/` → `Resources/Editor`, hosted by `Notes/EditorController.swift`), errors in the banner (`BannerView.swift`). Snapshot and self-test runs use temp copies of `SampleVault/` (`APP_SAMPLE_VAULT`, set by the tools scripts, which also keep your own app settings) and a temp Trash; `APP_VAULT=<dir>` opens any folder without remembering it. Speed: `tools/perf.sh`.
 
 ## Layout
 
@@ -18,7 +18,8 @@ Spec: `docs/superpowers/specs/2026-12-11-lattice-design.md`. Roadmap: `docs/supe
 
 - Build and install: `./build.sh`. Add `--open` to restart the app with the new build. Fix every warning.
 - Unit tests: `swift test --scratch-path ~/Library/Developer/Lattice/test-build`.
-- Self-test: `tools/selftest.sh`. Exit 0 when every check passes. Add a check to `SelfTest.swift` for new model logic.
+- Self-test: `tools/selftest.sh`. Exit 0 when every check passes. Add a check to `SelfTest.swift` (or a `SelfTest*.swift` file) for new model logic. A few checks need Lattice to be the active app and say SKIP otherwise.
+- Speed: `tools/perf.sh` (2,000-note vault). Exit 0 when every step is within its limit.
 - After every UI change: `tools/snap.sh`, then look at `/tmp/Lattice-shots/<screen>-light.png` and `-dark.png`. Add a `PrototypeScreen` case for a new screen.
 - Grid: `tools/grid-lint.sh` and `swift tools/check-layout.swift /tmp/Lattice-shots/*-layout.json`. Both print PASS.
 - A change is done when the build has no errors or warnings, tests, self-test, and grid checks pass, and you looked at the light and dark snapshots.

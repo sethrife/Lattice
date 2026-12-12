@@ -13,4 +13,6 @@
 
 Then double-click Lattice again. This only changes your own copy of the app and doesn't need admin rights.
 
+**First launch:** click **Choose Vault Folder…** and pick a folder for your notes (an empty one, or an existing Obsidian vault). Lattice remembers it; Settings → General or File → Open Vault… (⌘O) changes it.
+
 **Updating:** quit Lattice, replace `~/Apps/Lattice.app` with the new one, and repeat steps 4–5 if macOS asks. Your notes live in your vault folder, not in the app, so they're untouched.
