@@ -60,5 +60,9 @@ if [[ " $* " == *" --publish "* ]]; then
   command -v gh >/dev/null || { echo "gh is not installed: brew install gh, then gh auth login"; exit 1; }
   prerelease=()
   [[ $version == 0.* ]] && prerelease=(--prerelease)
-  gh release create "v$version" "$zip" --title "Lattice $version" --notes-file "$here/docs/INSTALL.md" "${prerelease[@]}"
+  # Notes: docs/RELEASE-NOTES-<major.minor>.md when there is one. The tag goes on the commit this zip was built from.
+  notes="$here/docs/RELEASE-NOTES-${version%.*}.md"
+  [[ -f $notes ]] || notes="$here/docs/INSTALL.md"
+  gh release create "v$version" "$zip" --title "Lattice $version" --notes-file "$notes" \
+    --target "$(git -C "$here" rev-parse HEAD)" "${prerelease[@]}"
 fi
