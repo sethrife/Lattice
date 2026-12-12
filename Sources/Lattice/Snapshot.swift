@@ -21,11 +21,13 @@ enum PrototypeScreen: String, CaseIterable {
     case banner
     case notesSelected = "notes-selected"
     case empty
+    case sectionDrop = "section-drop"
     case emptyVault = "empty-vault"
 
     /// Puts the model into this screen's state, starting from a fresh copy of the sample vault
     /// with the Lattice topic open.
     func apply(to model: AppModel) {
+        Snapshot.dropSection = nil
         model.openSampleVault()
         model.setExpanded("Ideas", false)
         model.setExpanded("Lattice", true)
@@ -76,6 +78,10 @@ enum PrototypeScreen: String, CaseIterable {
         case .empty:
             model.setExpanded("Ideas", true)
             model.selection = .links("Ideas")
+        case .sectionDrop:
+            // An empty section, and Environments as if a link were dragged over it.
+            try? model.store?.addSection("Reading", kind: .links, in: "Lattice")
+            Snapshot.dropSection = "Environments"
         case .emptyVault:
             let folder = FileManager.default.temporaryDirectory.appending(path: "Lattice-empty-\(UUID().uuidString)")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -90,6 +96,9 @@ enum PrototypeScreen: String, CaseIterable {
 /// tile editor popover as editor-popover-<mode>.png, and settings-<tab>-<mode>.png, then quits.
 /// APP_SNAPSHOT_PAGES=links,files limits the screens. Add "settings" to include Settings.
 enum Snapshot {
+    /// The section drawn as if something were dragged over it (the section-drop screen).
+    static var dropSection: String?
+
     static var isRequested: Bool {
         !(ProcessInfo.processInfo.environment["APP_SNAPSHOT"] ?? "").isEmpty
     }

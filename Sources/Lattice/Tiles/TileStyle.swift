@@ -42,9 +42,17 @@ enum TileMetrics {
     static let hoverScale: CGFloat = 1.02
     /// The accent wash on a selected tile (⌘-click / Shift-click).
     static let selectedTintOpacity = 0.12
-    /// The outline on a sidebar row or empty section while something is dragged over it.
+    /// The outline on a sidebar row or a section while something is dragged over it.
     static let dropRadius: CGFloat = 6
     static let dropLineWidth: CGFloat = 2
+    /// The accent wash on a section while something is dragged over it.
+    static let dropTintOpacity = 0.08
+
+    /// Each section's box: a hairline border, the tiles inset by `sectionPadding`,
+    /// corners concentric with the board's tiles.
+    static let sectionPadding: CGFloat = Space.md
+    static let sectionLineWidth: CGFloat = 1
+    static func sectionRadius(_ size: TileSize) -> CGFloat { radius(size) + sectionPadding }
 }
 
 extension View {

@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import LatticeKit
 
-/// A topic's Links or Files grid: sections of tiles that wrap to the window width.
-/// Drag a tile onto another to put it there, or onto a section to move it to the end.
+/// A topic's Links or Files grid: sections of tiles that wrap to the window width, each in a box.
+/// Drag a tile onto another to put it there, or onto a section to move it to the end;
+/// the section's box lights up while a drag is anywhere over it.
 struct TileBoardView: View {
     @Environment(AppModel.self) private var model
     let topic: Topic
@@ -40,7 +41,11 @@ struct TileBoardView: View {
     }
 
     private func sectionView(_ section: TileSection) -> some View {
-        VStack(alignment: .leading, spacing: Space.md) {
+        let isTargeted = dropTarget == "section/\(section.id)"
+            || section.tiles.contains { dropTarget == "tile/\($0.id)" }
+            || Snapshot.dropSection.map { $0 == section.title } == true
+        let shape = RoundedRectangle(cornerRadius: TileMetrics.sectionRadius(board.defaultSize), style: .continuous)
+        return VStack(alignment: .leading, spacing: Space.sm) {
             if let title = section.title {
                 Text(title)
                     .font(.headline)
@@ -48,12 +53,24 @@ struct TileBoardView: View {
                     .gridProbe("section-\(title)", area: "board")
                     .contextMenu { sectionMenu(section) }
             }
-            if section.tiles.isEmpty {
-                emptySection(section)
-            } else {
-                FlowLayout(spacing: Space.md) {
-                    ForEach(section.tiles) { tile in tileButton(tile, in: section) }
+            Group {
+                if section.tiles.isEmpty {
+                    Text(kind == .links ? "Drag links here" : "Drag files here")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: TileMetrics.height(.small))
+                } else {
+                    FlowLayout(spacing: Space.md) {
+                        ForEach(section.tiles) { tile in tileButton(tile, in: section) }
+                    }
                 }
+            }
+            .padding(TileMetrics.sectionPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { shape.fill(Palette.accent.opacity(isTargeted ? TileMetrics.dropTintOpacity : 0)) }
+            .overlay {
+                shape.strokeBorder(isTargeted ? Palette.accent : Color(nsColor: .separatorColor),
+                                   lineWidth: isTargeted ? TileMetrics.dropLineWidth : TileMetrics.sectionLineWidth)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -74,19 +91,6 @@ struct TileBoardView: View {
         Divider()
         Button("Delete Section", role: .destructive) { model.removeSection(section.id, kind: kind, in: topic.id) }
             .help("Removes the heading. Its tiles move to the top of the board.")
-    }
-
-    private func emptySection(_ section: TileSection) -> some View {
-        let shape = RoundedRectangle(cornerRadius: TileMetrics.radius(.small), style: .continuous)
-        let isTargeted = dropTarget == "section/\(section.id)"
-        return Text(kind == .links ? "Drag links here" : "Drag files here")
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .frame(width: TileMetrics.width(.medium), height: TileMetrics.height(.small))
-            .overlay {
-                shape.strokeBorder(isTargeted ? Palette.accent : Color(nsColor: .separatorColor),
-                                   style: StrokeStyle(lineWidth: isTargeted ? TileMetrics.dropLineWidth : 1, dash: [4, 4]))
-            }
     }
 
     private func tileButton(_ tile: Tile, in section: TileSection) -> some View {
