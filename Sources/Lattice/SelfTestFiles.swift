@@ -67,8 +67,8 @@ extension SelfTest {
         _ = model.drop([.url(make("Q4 roadmap.docx"))], kind: .files, in: "Lattice", section: nil, onto: nil)
         check("a second file with the same name gets “ 2”", exists("Lattice/files/Q4 roadmap 2.docx"))
         _ = model.drop([.url(outside)], kind: .files, in: "Lattice", section: nil, onto: nil)
-        check("a folder isn't added, and says why", model.alert?.title.contains("folder") == true)
-        model.alert = nil
+        check("a folder isn't added, and says why", model.banner?.title.contains("folder") == true)
+        model.banner = nil
 
         model.addFiles([root.appending(path: "Lattice/assets/lattice-icon.png")], to: "Lattice")
         if let icon = tile("lattice-icon"), let url = model.fileURL(for: icon, in: "Lattice") {

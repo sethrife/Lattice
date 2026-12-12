@@ -20,7 +20,18 @@ final class EditorController: NSObject, WKScriptMessageHandler, WKNavigationDele
     private(set) var pendingText: String?
     /// What the editor shows: the text loaded, or the latest typed.
     private var shownText: String?
+    /// The open note as Lattice last read or wrote it. Only a file that differs from this
+    /// was changed by another app; a touch, a permission change, or a backup isn't.
+    private var diskText: String?
     private var saveTask: Task<Void, Never>?
+    /// Text that couldn't be saved, by "topic/note", tried again on every save.
+    private var unsaved: [String: (topic: Topic.ID, note: Note.ID, text: String)] = [:]
+
+    /// Typed text not on disk yet, including saves that failed.
+    var hasUnsavedChanges: Bool { pendingText != nil || !unsaved.isEmpty }
+    var unsavedTitles: [String] {
+        unsaved.values.map { ($0.note as NSString).deletingPathExtension }.sorted()
+    }
     private let schemes = LatticeSchemeHandler()
     /// Autosave runs this long after the last change (and on switching notes or quitting).
     var saveDelay: Duration = .milliseconds(500)
@@ -60,6 +71,7 @@ final class EditorController: NSObject, WKScriptMessageHandler, WKNavigationDele
         flush()
         current = (topic, note)
         shownText = model?.topic(topic)?.notes.first { $0.id == note }?.body ?? ""
+        diskText = shownText
         sendLoad()
     }
 
@@ -72,12 +84,19 @@ final class EditorController: NSObject, WKScriptMessageHandler, WKNavigationDele
 
     /// After a rename or move: the same note under a new ID. Call `flush()` before the change.
     func retarget(from old: (topic: Topic.ID, note: Note.ID), to new: (topic: Topic.ID, note: Note.ID)) {
+        if let item = unsaved.removeValue(forKey: "\(old.topic)/\(old.note)") {
+            unsaved["\(new.topic)/\(new.note)"] = (new.topic, new.note, item.text)
+        }
         guard let current, current.topic == old.topic, current.note == old.note else { return }
         self.current = new
     }
 
     /// After a topic rename: notes on show keep their file name under the new folder.
     func retargetTopic(from old: Topic.ID, to new: Topic.ID) {
+        for (key, item) in unsaved where item.topic == old {
+            unsaved[key] = nil
+            unsaved["\(new)/\(item.note)"] = (new, item.note, item.text)
+        }
         guard let current, current.topic == old else { return }
         self.current = (new, current.note)
     }
@@ -118,13 +137,32 @@ final class EditorController: NSObject, WKScriptMessageHandler, WKNavigationDele
         }
     }
 
-    /// Writes typed text now.
+    /// Writes typed text now, and tries again any that failed before. A failed save keeps
+    /// its text, filed under its own note, so it can never end up in another one.
     func flush() {
         saveTask?.cancel()
         saveTask = nil
-        guard let text = pendingText, let current, let model else { return }
+        if let text = pendingText, let current {
+            unsaved["\(current.topic)/\(current.note)"] = (current.topic, current.note, text)
+            pendingText = nil
+        }
+        guard let model else { return }
+        for (key, item) in unsaved where model.saveNote(item.text, note: item.note, in: item.topic) {
+            unsaved[key] = nil
+            if let current, current.topic == item.topic, current.note == item.note { diskText = item.text }
+        }
+        if unsaved.isEmpty, model.banner?.title.hasPrefix("Couldn’t save") == true { model.banner = nil }
+    }
+
+    /// Opening another vault on purpose, after the person agreed to lose it.
+    func discardAllUnsaved() {
         pendingText = nil
-        model.saveNote(text, note: current.note, in: current.topic)
+        unsaved = [:]
+    }
+
+    /// A deleted note's unsaved text is dropped with it.
+    func discardUnsaved(_ topic: Topic.ID, _ note: Note.ID? = nil) {
+        unsaved = unsaved.filter { $0.value.topic != topic || (note != nil && $0.value.note != note) }
     }
 
     /// After another app changed files: take its version of the open note, or,
@@ -132,13 +170,26 @@ final class EditorController: NSObject, WKScriptMessageHandler, WKNavigationDele
     func reconcile() {
         guard let current, let model,
               let onDisk = model.topic(current.topic)?.notes.first(where: { $0.id == current.note })?.body,
-              onDisk != shownText else { return }
-        if let ours = pendingText {
+              onDisk != diskText else { return }
+        let key = "\(current.topic)/\(current.note)"
+        if let ours = pendingText ?? unsaved[key]?.text, ours != onDisk {
             saveTask?.cancel()
-            pendingText = nil
-            model.keepBothVersions(ours: ours, theirs: onDisk, note: current.note, in: current.topic)
+            // Theirs is kept first; if that can't be written yet, nothing changes and the next change tries again.
+            guard let copy = model.saveConflictCopy(onDisk, of: current.note, in: current.topic) else { return }
+            diskText = onDisk
+            if pendingText == nil { pendingText = ours }
+            unsaved[key] = nil
+            flush()
+            if !hasUnsavedChanges {
+                let title = (current.note as NSString).deletingPathExtension
+                model.banner = Banner(title: "“\(title)” changed in another app",
+                                      message: "Your version is kept. The other version is saved as “\((copy as NSString).deletingPathExtension)”.")
+            }
         } else {
+            diskText = onDisk
             shownText = onDisk
+            pendingText = nil
+            unsaved[key] = nil
             call("lattice.replaceText(text)", ["text": onDisk])
         }
     }
@@ -190,7 +241,7 @@ final class EditorController: NSObject, WKScriptMessageHandler, WKNavigationDele
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         flush()
         loadPage()
-        model?.alert = AlertMessage(title: "The editor restarted", message: "It stopped unexpectedly. Your last saved text is back.")
+        model?.banner = Banner(title: "The editor restarted", message: "It stopped unexpectedly. Your last saved text is back.")
     }
 
     /// Links never navigate the editor page; they open in the browser instead.

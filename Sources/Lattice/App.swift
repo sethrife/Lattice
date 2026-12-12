@@ -108,10 +108,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { panel.dataSource = nil }
     }
 
+    /// Quitting with text that couldn't be saved asks first.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !AppModel.isTestRun, let model = AppModel.shared else { return .terminateNow }
+        model.editor.flush()
+        guard model.editor.hasUnsavedChanges else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Some notes couldn’t be saved"
+        alert.informativeText = "Lattice couldn’t save \(model.editor.unsavedTitles.map { "“\($0)”" }.joined(separator: ", ")). If you quit now, the changes are lost."
+        alert.addButton(withTitle: "Don’t Quit")
+        alert.addButton(withTitle: "Quit Anyway")
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     /// The self-test's result becomes the exit code, after a normal quit.
     func applicationWillTerminate(_ notification: Notification) {
         if SelfTest.requested { exit(SelfTest.exitCode) }
+        if Perf.requested { exit(Perf.exitCode) }
     }
 }

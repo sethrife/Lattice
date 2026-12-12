@@ -100,6 +100,7 @@ enum SelfTest {
             await checkEditorInput(model, root: root)
             await checkEditor(model, root: root)
             await checkDeletion(model, root: root)
+            await checkHardening(model, root: root)
             model.removeSampleCopy()
 
             let skips = skipped > 0 ? ", \(skipped) skipped" : ""
@@ -164,7 +165,7 @@ enum SelfTest {
         for _ in 0..<30 where !exists("Lattice/deploy-steps (conflict).md") { await wait(100) }
         check("an outside edit during typing keeps both versions",
               disk("Lattice/deploy-steps (conflict).md") == "Theirs." && disk(note).hasSuffix("Mine."))
-        model.alert = nil
+        model.banner = nil
         editor.saveDelay = .milliseconds(500)
     }
 

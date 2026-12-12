@@ -1,8 +1,8 @@
 import SwiftUI
 import LatticeKit
 
-/// The window's alerts: naming a new or renamed item, confirming a topic's
-/// trip to the Trash, and errors.
+/// The window's questions: naming a new or renamed item, confirming deletes,
+/// large files, missing files. Errors go to the banner (BannerView).
 struct Prompts: ViewModifier {
     @Environment(AppModel.self) private var model
 
@@ -64,11 +64,6 @@ struct Prompts: ViewModifier {
                 Button("Cancel", role: .cancel) { model.restoreChoice = nil }
             } message: { choice in
                 Text("The topic “\(choice.topicName)” no longer exists.")
-            }
-            .alert(model.alert?.title ?? "", isPresented: isPresent(\.alert), presenting: model.alert) { _ in
-                Button("OK") { model.alert = nil }
-            } message: { alert in
-                Text(alert.message)
             }
     }
 

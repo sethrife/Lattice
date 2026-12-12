@@ -18,6 +18,7 @@ enum PrototypeScreen: String, CaseIterable {
     case addLink = "add-link"
     case recentlyDeleted = "recently-deleted"
     case tilesSelected = "tiles-selected"
+    case banner
     case notesSelected = "notes-selected"
     case empty
 
@@ -65,6 +66,10 @@ enum PrototypeScreen: String, CaseIterable {
                     model.clickTile(tile, kind: .links, in: "Lattice", order: order, modifiers: .command)
                 }
             }
+        case .banner:
+            model.banner = Banner(title: "Couldn’t save “deploy-steps”",
+                                  message: "You don’t have permission to save the file “deploy-steps.md” in the folder “Lattice”. Your text is kept, and Lattice tries again when you type or click Retry.",
+                                  retry: {})
         case .notesSelected:
             model.sidebarSelection = [.note("Lattice", "architecture.md"), .note("Lattice", "deploy-steps.md")]
         case .empty:

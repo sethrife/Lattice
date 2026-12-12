@@ -5,7 +5,6 @@ import LatticeKit
 /// Drag a topic onto another to reorder; drag a note onto a note or a topic to move it.
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
-    @State private var dropTarget: String?
 
     var body: some View {
         @Bindable var model = model
@@ -17,9 +16,12 @@ struct SidebarView: View {
                             .tag(SidebarSelection.links(topic.id))
                         Label("Files", systemImage: "folder")
                             .tag(SidebarSelection.files(topic.id))
-                        ForEach(topic.notes) { note in noteRow(note, in: topic) }
+                        ForEach(topic.notes) { note in
+                            NoteRow(topicID: topic.id, noteID: note.id, title: note.title)
+                                .tag(SidebarSelection.note(topic.id, note.id))
+                        }
                     } label: {
-                        topicRow(topic)
+                        TopicRow(topicID: topic.id)
                     }
                 }
             }
@@ -42,51 +44,59 @@ struct SidebarView: View {
         }
     }
 
-    private func topicRow(_ topic: Topic) -> some View {
-        Label(topic.name, systemImage: "square.stack")
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { model.toggle(topic.id) }
-            .dropHighlight(dropTarget == "topic/\(topic.id)")
-            .draggable(DragItem.topic(topic.id)) { Label(topic.name, systemImage: "square.stack") }
-            .dropDestination(for: DragItem.self) { items, _ in
-                model.drop(items, onTopic: topic.id)
-            } isTargeted: { setTarget("topic/\(topic.id)", $0) }
-            .contextMenu {
-                Button("New Note…") { model.ask(.newNote(topic.id)) }
-                Button("Rename Topic…") { model.ask(.renameTopic(topic.id)) }
-                if let url = model.topicURL(topic.id) {
-                    Button("Show in Finder") { model.showInFinder(url) }
-                }
-                Divider()
-                Button("Move Topic to Trash…", role: .destructive) { model.topicToTrash = topic.id }
-            }
-    }
-
-    private func noteRow(_ note: Note, in topic: Topic) -> some View {
-        Label(note.title, systemImage: "doc.text")
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .dropHighlight(dropTarget == "note/\(topic.id)/\(note.id)")
-            .tag(SidebarSelection.note(topic.id, note.id))
-            .draggable(DragItem.note(topic: topic.id, note: note.id)) { Label(note.title, systemImage: "doc.text") }
-            .dropDestination(for: DragItem.self) { items, _ in
-                model.drop(items, onNote: note.id, in: topic.id)
-            } isTargeted: { setTarget("note/\(topic.id)/\(note.id)", $0) }
-            .contextMenu {
-                Button("Rename Note…") { model.ask(.renameNote(topic.id, note.id)) }
-                if let url = model.noteURL(note.id, in: topic.id) {
-                    Button("Show in Finder") { model.showInFinder(url) }
-                }
-                Divider()
-                Button("Move to Trash", role: .destructive) { model.trashNote(note.id, in: topic.id) }
-            }
-    }
-
-    private func setTarget(_ id: String, _ isTargeted: Bool) {
-        if isTargeted { dropTarget = id } else if dropTarget == id { dropTarget = nil }
-    }
-
     private func expansion(_ id: Topic.ID) -> Binding<Bool> {
         Binding(get: { model.isExpanded(id) }, set: { model.setExpanded(id, $0) })
+    }
+}
+
+/// A topic's row: click to expand, drag to reorder, drop a note to move it here.
+/// Its own view, so a 2,000-note sidebar only redraws rows that changed.
+private struct TopicRow: View {
+    @Environment(AppModel.self) private var model
+    let topicID: Topic.ID
+    @State private var isTargeted = false
+
+    var body: some View {
+        Label(topicID, systemImage: "square.stack")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { model.toggle(topicID) }
+            .dropHighlight(isTargeted)
+            .draggable(DragItem.topic(topicID)) { Label(topicID, systemImage: "square.stack") }
+            .dropDestination(for: DragItem.self) { items, _ in
+                model.drop(items, onTopic: topicID)
+            } isTargeted: { isTargeted = $0 }
+            .contextMenu {
+                Button("New Note…") { model.ask(.newNote(topicID)) }
+                Button("Rename Topic…") { model.ask(.renameTopic(topicID)) }
+                Button("Show in Finder") { if let url = model.topicURL(topicID) { model.showInFinder(url) } }
+                Divider()
+                Button("Move Topic to Trash…", role: .destructive) { model.topicToTrash = topicID }
+            }
+    }
+}
+
+/// A note's row: drag onto a note or a topic to move it.
+private struct NoteRow: View {
+    @Environment(AppModel.self) private var model
+    let topicID: Topic.ID
+    let noteID: Note.ID
+    let title: String
+    @State private var isTargeted = false
+
+    var body: some View {
+        Label(title, systemImage: "doc.text")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dropHighlight(isTargeted)
+            .draggable(DragItem.note(topic: topicID, note: noteID)) { Label(title, systemImage: "doc.text") }
+            .dropDestination(for: DragItem.self) { items, _ in
+                model.drop(items, onNote: noteID, in: topicID)
+            } isTargeted: { isTargeted = $0 }
+            .contextMenu {
+                Button("Rename Note…") { model.ask(.renameNote(topicID, noteID)) }
+                Button("Show in Finder") { if let url = model.noteURL(noteID, in: topicID) { model.showInFinder(url) } }
+                Divider()
+                Button("Move to Trash", role: .destructive) { model.trashNote(noteID, in: topicID) }
+            }
     }
 }

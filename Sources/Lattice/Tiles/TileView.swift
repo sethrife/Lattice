@@ -21,7 +21,7 @@ struct TileView: View {
             .frame(width: TileMetrics.width(size), height: TileMetrics.height(size), alignment: .topLeading)
             .background(card)
             .scaleEffect(isHovering ? TileMetrics.hoverScale : 1)
-            .shadow(color: .black.opacity(isHovering ? 0.12 : 0), radius: 8, y: 2)
+            .shadow(color: .black.opacity(isHovering ? 0.12 : 0), radius: isHovering ? 8 : 0, y: isHovering ? 2 : 0) // no shadow to draw unless hovered
             .animation(.snappy(duration: 0.15), value: isHovering)
             .onHover { isHovering = $0 }
             .help(helpText)

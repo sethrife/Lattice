@@ -104,8 +104,10 @@ extension AppModel {
             switch target {
             case .note(let topic, let note):
                 if let current = editor.current, current.topic == topic, current.note == note { editor.close() }
+                editor.discardUnsaved(topic, note)
             case .topic(let topic):
                 if editor.current?.topic == topic { editor.close() }
+                editor.discardUnsaved(topic)
             case .tile(_, _, let id):
                 if editingTileID == id { editingTileID = nil }
             }
@@ -113,7 +115,7 @@ extension AppModel {
         let deletion = store.delete(targets)
         afterChange()
         if !deletion.failures.isEmpty {
-            alert = AlertMessage(title: deletion.items.isEmpty ? "Couldn’t delete" : "Some items weren’t deleted",
+            banner = Banner(title: deletion.items.isEmpty ? "Couldn’t delete" : "Some items weren’t deleted",
                                  message: deletion.failures.joined(separator: "\n"))
         }
         guard !deletion.items.isEmpty else { return }
@@ -132,7 +134,7 @@ extension AppModel {
         }
         undoManager?.setActionName(Self.actionName(for: deletion.targets))
         if !problems.isEmpty {
-            alert = AlertMessage(title: "Some items couldn’t be put back", message: problems.joined(separator: "\n"))
+            banner = Banner(title: "Some items couldn’t be put back", message: problems.joined(separator: "\n"))
         }
     }
 

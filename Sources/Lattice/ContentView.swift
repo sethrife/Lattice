@@ -8,12 +8,13 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if model.showsWelcome || model.store == nil { WelcomeView() } else { main }
+            if model.showsWelcome || model.store == nil { WelcomeView().banner() } else { main }
         }
         .modifier(Prompts())
         .onAppear { model.undoManager = undoManager }
         .task {
             SelfTest.runIfRequested(model: model)
+            Perf.runIfRequested(model: model)
             Snapshot.runIfRequested(model: model, openSettings: openSettings)
         }
     }
@@ -23,7 +24,7 @@ struct ContentView: View {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
         } detail: {
-            DetailView()
+            DetailView().banner()
         }
         .overlay { if model.isSearchPresented { SearchPanel() } }
     }

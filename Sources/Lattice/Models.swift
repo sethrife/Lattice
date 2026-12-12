@@ -83,10 +83,13 @@ struct MissingTile: Identifiable {
     let tile: Tile
 }
 
-struct AlertMessage: Identifiable {
+/// A problem shown in the banner at the top of the window (spec §7): what failed and
+/// why, with Retry when the failed step can run again.
+struct Banner: Identifiable {
     let id = UUID()
     let title: String
     let message: String
+    var retry: (@MainActor () -> Void)?
 }
 
 /// App-wide state that menus, toolbars, and views share. The vault's contents
@@ -137,7 +140,7 @@ final class AppModel {
     /// The name being typed into `namePrompt`'s field.
     var nameDraft = ""
     var topicToTrash: Topic.ID?
-    var alert: AlertMessage?
+    var banner: Banner?
     /// A `[[wiki-link]]` to a note that doesn't exist; an alert offers to create it.
     var missingWikiLink: String?
     var largeFilesPrompt: LargeFilesPrompt?
@@ -150,18 +153,25 @@ final class AppModel {
     @ObservationIgnored let editor = EditorController()
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var sampleCopy: URL?
+    /// The open vault's bookmark, to follow it if its folder moves while open.
+    @ObservationIgnored private var vaultBookmark: Data?
+    @ObservationIgnored private var remembersVault = false
     /// Settings reopens on the last tab. Test and snapshot runs leave it alone.
     var settingsTab: SettingsTab = SettingsTab(rawValue: UserDefaults.standard.string(forKey: "settings.tab") ?? "") ?? .general {
         didSet { if !AppModel.isTestRun { UserDefaults.standard.set(settingsTab.rawValue, forKey: "settings.tab") } }
     }
 
-    static var isTestRun: Bool { Snapshot.isRequested || SelfTest.requested }
+    static var isTestRun: Bool { Snapshot.isRequested || SelfTest.requested || Perf.requested }
 
     private static let bookmarkKey = "vault.bookmark"
     private static let pathKey = "vault.path"
 
     /// Opens the remembered vault. Test runs open their own copy of the sample vault instead.
+    /// The app's model, for the app delegate's quit check.
+    static weak var shared: AppModel?
+
     init() {
+        Self.shared = self
         editor.model = self
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.handleKey(event) else { return event }
@@ -201,7 +211,10 @@ final class AppModel {
             missingVaultPath = UserDefaults.standard.string(forKey: Self.pathKey) ?? "your vault folder"
             return
         }
-        openVault(url, remember: stale)
+        if !openVault(url, remember: true) {
+            missingVaultPath = (url.path as NSString).abbreviatingWithTildeInPath
+        }
+        _ = stale
     }
 
     /// Asks for a folder and opens it as the vault.
@@ -213,16 +226,34 @@ final class AppModel {
         panel.prompt = "Choose"
         panel.message = "Choose a folder for your notes, links, and files, or create a new one."
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        // Switching away from an open vault with text that couldn't be saved asks first.
+        if store != nil {
+            editor.flush()
+            if editor.hasUnsavedChanges {
+                let alert = NSAlert()
+                alert.messageText = "Some notes couldn’t be saved"
+                alert.informativeText = "Lattice couldn’t save \(editor.unsavedTitles.map { "“\($0)”" }.joined(separator: ", ")). If you open another vault, the changes are lost."
+                alert.addButton(withTitle: "Cancel")
+                alert.addButton(withTitle: "Open Anyway")
+                guard alert.runModal() == .alertSecondButtonReturn else { return }
+                editor.discardAllUnsaved()
+            }
+        }
         openVault(url)
     }
 
-    func openVault(_ url: URL, remember: Bool = true) {
+    @discardableResult
+    func openVault(_ url: URL, remember: Bool = true) -> Bool {
+        // Locating a vault that went missing: text that couldn't be saved goes into it.
+        let relocating = missingVaultPath != nil
         editor.close()
         do {
             // Test runs work on temp copies: their deletes go to a temp Trash, not yours, and undo still works.
             let trash: Vault.Trash? = Self.isTestRun ? Self.testTrash : nil
             let store = try VaultStore(vault: Vault(root: url, trash: trash))
             self.store = store
+            vaultBookmark = try? store.root.bookmarkData()
+            remembersVault = remember
             editor.vaultRoot = store.root
             watcher?.stop()
             watcher = FileWatcher(root: store.root) { [weak self] paths in
@@ -240,8 +271,11 @@ final class AppModel {
                 UserDefaults.standard.set(bookmark, forKey: Self.bookmarkKey)
                 UserDefaults.standard.set((url.path as NSString).abbreviatingWithTildeInPath, forKey: Self.pathKey)
             }
+            if relocating { editor.flush() }
+            return true
         } catch {
-            alert = AlertMessage(title: "Couldn't open “\(url.lastPathComponent)”", message: error.localizedDescription)
+            banner = Banner(title: "Couldn’t open “\(url.lastPathComponent)”", message: error.localizedDescription)
+            return false
         }
     }
 
@@ -260,7 +294,7 @@ final class AppModel {
             print("Couldn't copy the sample vault: \(error.localizedDescription)")
             return false
         }
-        sampleCopy = copy
+        sampleCopy = Vault.canonical(copy)
         openVault(copy, remember: false)
         return store != nil
     }
@@ -309,10 +343,38 @@ final class AppModel {
     }
 
     private func outsideChanges(_ paths: [String]) {
+        guard let store else { return }
+        guard FileManager.default.fileExists(atPath: store.root.path) else {
+            followMovedVault(from: store.root)
+            return
+        }
         guard perform("reload the vault", { try $0.applyExternalChanges(paths) }) == true else { return }
         repairSelection()
         editor.reconcile()
         editor.sendTitles()
+    }
+
+    /// The open vault's folder moved or disappeared: follow its bookmark to the new place,
+    /// keeping the sidebar as it was, or show the "Can't Find Your Vault" screen.
+    private func followMovedVault(from old: URL) {
+        var stale = false
+        var isDirectory: ObjCBool = false
+        if let data = vaultBookmark,
+           let url = try? URL(resolvingBookmarkData: data, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
+           url.path != old.path, !url.path.contains("/.Trash/"),
+           FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            let rows = sidebarSelection
+            let open = expanded
+            let moved = Vault.canonical(url)
+            if sampleCopy?.path == old.path { sampleCopy = moved }
+            missingVaultPath = (old.path as NSString).abbreviatingWithTildeInPath // so unsaved text follows
+            guard openVault(moved, remember: remembersVault) else { return }
+            expanded = open.filter { topic($0) != nil }
+            sidebarSelection = rows
+            repairSelection()
+            return
+        }
+        closeVault(missing: (old.path as NSString).abbreviatingWithTildeInPath)
     }
 
     /// After a reload, rename, or delete: drop what no longer exists.
@@ -332,14 +394,16 @@ final class AppModel {
         }
     }
 
-    /// Runs a store change; on failure shows an alert that says what failed and why.
+    /// Runs a store change; on failure the banner says what failed and why, with Retry.
     @discardableResult
-    func perform<T>(_ what: String, _ action: (VaultStore) throws -> T) -> T? {
+    func perform<T>(_ what: String, _ action: @escaping (VaultStore) throws -> T) -> T? {
         guard let store else { return nil }
         do {
             return try action(store)
         } catch {
-            alert = AlertMessage(title: "Couldn't \(what)", message: error.localizedDescription)
+            banner = Banner(title: "Couldn’t \(what)", message: error.localizedDescription) { [weak self] in
+                self?.perform(what, action)
+            }
             return nil
         }
     }
@@ -350,7 +414,8 @@ final class AppModel {
 
     func setExpanded(_ id: Topic.ID, _ isOn: Bool) {
         if isOn { expanded.insert(id) } else { expanded.remove(id) }
-        perform("save the sidebar") { try $0.setExpanded(expanded.sorted()) }
+        let ids = expanded.sorted()
+        perform("save the sidebar") { try $0.setExpanded(ids) }
     }
 
     func toggle(_ id: Topic.ID) { setExpanded(id, !isExpanded(id)) }
@@ -446,8 +511,21 @@ final class AppModel {
     /// Every note title in the vault, for wiki-links.
     var noteTitles: [String] { topics.flatMap { $0.notes.map(\.title) } }
 
-    func saveNote(_ text: String, note: Note.ID, in topic: Topic.ID) {
-        perform("save “\((note as NSString).deletingPathExtension)”") { try $0.saveNote(text, note: note, in: topic) }
+    /// Autosave. On failure the editor keeps the text and the banner offers Retry.
+    @discardableResult
+    func saveNote(_ text: String, note: Note.ID, in topic: Topic.ID) -> Bool {
+        let title = (note as NSString).deletingPathExtension
+        guard let store else { return false }
+        do {
+            try store.saveNote(text, note: note, in: topic)
+            return true
+        } catch {
+            banner = Banner(title: "Couldn’t save “\(title)”",
+                            message: "\(error.localizedDescription) Your text is kept, and Lattice tries again when you type or click Retry.") { [weak self] in
+                self?.editor.flush()
+            }
+            return false
+        }
     }
 
     func saveAsset(_ data: Data, named name: String, in topic: Topic.ID) -> String? {
@@ -455,13 +533,14 @@ final class AppModel {
     }
 
     /// Another app changed a note while it had unsaved typing: ours stays, theirs is saved next to it.
-    func keepBothVersions(ours: String, theirs: String, note: Note.ID, in topic: Topic.ID) {
-        guard let copy = perform("save the other version", { try $0.saveConflictCopy(theirs, of: note, in: topic) }) else { return }
-        saveNote(ours, note: note, in: topic)
-        editor.sendTitles()
-        let title = (note as NSString).deletingPathExtension
-        alert = AlertMessage(title: "“\(title)” changed in another app",
-                             message: "Your version is kept. The other version is saved as “\((copy as NSString).deletingPathExtension)”.")
+    /// Another app changed a note that has unsaved typing: its version is saved next to it
+    /// as "<title> (conflict).md" (the editor then saves ours). Returns the copy's ID.
+    func saveConflictCopy(_ theirs: String, of note: Note.ID, in topic: Topic.ID) -> Note.ID? {
+        let copy = perform("save the other version of “\((note as NSString).deletingPathExtension)”") {
+            try $0.saveConflictCopy(theirs, of: note, in: topic)
+        }
+        if copy != nil { editor.sendTitles() }
+        return copy
     }
 
     /// Opens the note a `[[wiki-link]]` names, preferring the current topic. A missing note asks to be created.
@@ -592,7 +671,7 @@ final class AppModel {
         let folders = urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
         let files = urls.filter { !folders.contains($0) }
         if !folders.isEmpty {
-            alert = AlertMessage(title: folders.count == 1 ? "“\(folders[0].lastPathComponent)” is a folder" : "\(folders.count) folders weren't added",
+            banner = Banner(title: folders.count == 1 ? "“\(folders[0].lastPathComponent)” is a folder" : "\(folders.count) folders weren't added",
                                  message: "Lattice adds files, not folders. Add the files inside instead.")
         }
         if selection != .files(topicID) { selection = .files(topicID) }

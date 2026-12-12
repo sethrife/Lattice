@@ -27,7 +27,7 @@ public final class FileWatcher: @unchecked Sendable {
             watcher.onChange(Array(Set(list)).sorted())
         }
         let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
-                                             | kFSEventStreamCreateFlagNoDefer)
+                                             | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot)
         guard let created = FSEventStreamCreate(nil, callback, &context, [root.path] as CFArray,
                                                 FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency, flags) else { return }
         FSEventStreamSetDispatchQueue(created, queue)

@@ -10,7 +10,7 @@ extension SelfTest {
         func disk(_ path: String) -> String { (try? String(contentsOf: root.appending(path: path), encoding: .utf8)) ?? "" }
         func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appending(path: path).path) }
 
-        model.alert = nil
+        model.banner = nil
         model.selection = .links("Lattice")
         await wait(300)
         guard let undo = model.undoManager else {
@@ -106,6 +106,6 @@ extension SelfTest {
         }
 
         check("search finds a note by a word in its body", model.search("agenda").contains { $0.noteID == "agenda.md" })
-        model.alert = nil
+        model.banner = nil
     }
 }
