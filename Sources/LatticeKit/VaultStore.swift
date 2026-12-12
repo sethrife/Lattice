@@ -65,10 +65,23 @@ public final class VaultStore {
 
     private func loadTopic(_ id: Topic.ID) throws -> Topic {
         let links = try vault.readTileFile(.links, in: id)
-        let files = try vault.readTileFile(.files, in: id)
+        var files = try vault.readTileFile(.files, in: id)
+        if repairMovedFiles(&files) { try vault.writeTileFile(files, in: id) }
         boards[key(.links, id)] = links
         boards[key(.files, id)] = files
         return Topic(name: id, notes: try readNotes(id), links: links.board, files: files.board)
+    }
+
+    /// Linked files that moved get their new path from their bookmark. Returns whether any did.
+    private func repairMovedFiles(_ file: inout TileFile) -> Bool {
+        var repaired = false
+        for tile in file.board.allTiles {
+            guard case .linkedFile(let url) = tile.target, let found = try? vault.locateMovedFile(url) else { continue }
+            var moved = tile
+            moved.target = .linkedFile(found)
+            repaired = file.updateTile(moved) || repaired
+        }
+        return repaired
     }
 
     private func readNotes(_ topic: Topic.ID) throws -> [Note] {
@@ -200,12 +213,79 @@ public final class VaultStore {
         }
     }
 
-    /// Adds a link at the end of the top section, titled with its host until a page title arrives.
+    /// Adds a link, titled with its host until a page title arrives. It goes where `target`
+    /// is in `section`, or at the end of `section` (nil: the top section).
     @discardableResult
-    public func addLink(_ url: URL, title: String? = nil, in topic: Topic.ID) throws -> Tile.ID {
+    public func addLink(_ url: URL, title: String? = nil, in topic: Topic.ID, section: String? = nil, onto target: Tile.ID? = nil) throws -> Tile.ID {
         let tile = Tile(title: title ?? url.host() ?? url.absoluteString, target: .web(url))
-        try edit(.links, in: topic) { $0.insertTile(tile, inSection: nil) }
+        try insert([tile], kind: .links, in: topic, section: section, onto: target)
         return tile.id
+    }
+
+    // MARK: - Files
+
+    public enum FileAddMode: Sendable { case copy, link }
+
+    /// Adds files to a topic's Files board: copied into `files/`, or linked where they
+    /// are. They go where `target` is in `section`, or at the section's end. When a copy
+    /// fails, the files added before it keep their tiles and the error is thrown.
+    @discardableResult
+    public func addFiles(_ files: [(url: URL, mode: FileAddMode)], in topic: Topic.ID, section: String? = nil, onto target: Tile.ID? = nil) throws -> [Tile.ID] {
+        var tiles: [Tile] = []
+        var failure: (any Error)?
+        for (url, mode) in files {
+            let title = url.deletingPathExtension().lastPathComponent
+            do {
+                switch mode {
+                case .copy:
+                    tiles.append(Tile(title: title, target: .copiedFile(relativePath: try vault.importFile(url, in: topic))))
+                case .link:
+                    try vault.saveBookmark(for: url)
+                    tiles.append(Tile(title: title, target: .linkedFile(url)))
+                }
+            } catch {
+                failure = error
+                break
+            }
+        }
+        try insert(tiles, kind: .files, in: topic, section: section, onto: target)
+        if let failure { throw failure }
+        return tiles.map(\.id)
+    }
+
+    /// Sets a file tile's title; a copied file is renamed to match (extension kept).
+    public func renameFileTile(_ id: Tile.ID, to name: String, in topic: Topic.ID) throws {
+        guard var tile = self.topic(topic)?.files.tile(id: id) else { return }
+        if case .copiedFile(let path) = tile.target, !isMissing(tile, in: topic) {
+            tile.target = .copiedFile(relativePath: try vault.renameFile(path, to: name, in: topic))
+        }
+        tile.title = name
+        try updateTile(tile, kind: .files, in: topic)
+    }
+
+    /// Replaces a copied file with a newer version. The old copy goes to the Trash; the new
+    /// one takes its name, or keeps its own when the extension differs.
+    public func replaceFile(_ id: Tile.ID, with source: URL, in topic: Topic.ID) throws {
+        guard var tile = self.topic(topic)?.files.tile(id: id), case .copiedFile(let path) = tile.target else { return }
+        let old = vault.topicURL(topic).appending(path: path)
+        let name = old.pathExtension.lowercased() == source.pathExtension.lowercased() ? old.lastPathComponent : source.lastPathComponent
+        if FileManager.default.fileExists(atPath: old.path) { try vault.trashFile(path, in: topic) }
+        tile.target = .copiedFile(relativePath: try vault.importFile(source, in: topic, named: name))
+        try updateTile(tile, kind: .files, in: topic)
+    }
+
+    /// Points a linked file's tile at a file the person located.
+    public func relinkFile(_ id: Tile.ID, to url: URL, in topic: Topic.ID) throws {
+        guard var tile = self.topic(topic)?.files.tile(id: id) else { return }
+        try vault.saveBookmark(for: url)
+        tile.target = .linkedFile(url)
+        try updateTile(tile, kind: .files, in: topic)
+    }
+
+    /// A file tile whose file isn't there: deleted outside Lattice, or moved where its bookmark can't follow.
+    public func isMissing(_ tile: Tile, in topic: Topic.ID) -> Bool {
+        guard let url = fileURL(for: tile, in: topic) else { return false }
+        return !FileManager.default.fileExists(atPath: url.path)
     }
 
     /// Moves a tile to where `target` is now in `section`, or to the section's end when `target` is nil.
@@ -243,6 +323,19 @@ public final class VaultStore {
     }
 
     // MARK: - Helpers
+
+    /// Inserts tiles in order where `target` is in `section`, or at the section's end.
+    private func insert(_ tiles: [Tile], kind: BoardKind, in topic: Topic.ID, section: String?, onto target: Tile.ID?) throws {
+        guard !tiles.isEmpty else { return }
+        try edit(kind, in: topic) { file in
+            let current = file.board.sections.first { $0.title == section }?.tiles ?? []
+            var index = target.flatMap { t in current.firstIndex { $0.id == t } }
+            for tile in tiles {
+                file.insertTile(tile, inSection: section, at: index)
+                index = index.map { $0 + 1 }
+            }
+        }
+    }
 
     private func key(_ kind: BoardKind, _ topic: Topic.ID) -> String { "\(kind.rawValue)/\(topic)" }
 

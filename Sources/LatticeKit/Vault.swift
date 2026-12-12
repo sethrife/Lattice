@@ -34,6 +34,11 @@ public final class Vault {
     /// A fingerprint of what Lattice last wrote to each file. An event for a file
     /// that still matches is Lattice's own; anything else is another app's change.
     private var writtenContent: [String: SHA256Digest] = [:]
+    /// Linked files' bookmarks, by path (`.lattice/bookmarks.json`).
+    private lazy var bookmarks: [String: Data] = {
+        guard let data = try? Data(contentsOf: bookmarksURL) else { return [:] }
+        return (try? JSONDecoder().decode([String: Data].self, from: data)) ?? [:]
+    }()
     private var fileManager: FileManager { .default }
 
     /// `trash` defaults to the macOS Trash; tests pass their own.
@@ -51,6 +56,7 @@ public final class Vault {
     // MARK: - Paths
 
     var stateURL: URL { root.appending(path: ".lattice/state.json") }
+    var bookmarksURL: URL { root.appending(path: ".lattice/bookmarks.json") }
 
     public func topicURL(_ topic: Topic.ID) -> URL {
         root.appending(path: topic, directoryHint: .isDirectory)
@@ -229,6 +235,69 @@ public final class Vault {
         let file = uniqueName(Self.sanitize((name as NSString).deletingPathExtension), extension: ext.isEmpty ? nil : ext, in: directory)
         try write(data, to: directory.appending(path: file))
         return "assets/\(file)"
+    }
+
+    // MARK: - Files
+
+    /// Files bigger than this aren't copied without asking (spec §3.7).
+    public nonisolated static let largeFileSize = 50 * 1024 * 1024
+
+    /// Over 50 MB: Lattice asks whether to copy the file or link to it.
+    public nonisolated static func isLarge(_ url: URL) -> Bool {
+        ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > largeFileSize
+    }
+
+    /// Copies a file into `<topic>/files/` (" 2", " 3"… on a clash), leaving the
+    /// original alone, and returns its path relative to the topic.
+    public func importFile(_ source: URL, in topic: Topic.ID, named name: String? = nil) throws -> String {
+        let directory = topicURL(topic).appending(path: "files", directoryHint: .isDirectory)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fileName = name ?? source.lastPathComponent
+        let ext = (fileName as NSString).pathExtension
+        let unique = uniqueName(Self.sanitize((fileName as NSString).deletingPathExtension), extension: ext.isEmpty ? nil : ext, in: directory)
+        let target = directory.appending(path: unique)
+        try fileManager.copyItem(at: source, to: target)
+        recordWrite(target)
+        return "files/\(unique)"
+    }
+
+    /// Renames a topic's file, keeping its extension; returns its new relative path.
+    public func renameFile(_ relativePath: String, to base: String, in topic: Topic.ID) throws -> String {
+        let source = topicURL(topic).appending(path: relativePath)
+        let directory = source.deletingLastPathComponent()
+        let ext = source.pathExtension
+        let current = source.lastPathComponent
+        let unique = uniqueName(Self.sanitize(base), extension: ext.isEmpty ? nil : ext, in: directory, allowing: current)
+        guard unique != current else { return relativePath }
+        try move(source, to: directory.appending(path: unique))
+        let folder = (relativePath as NSString).deletingLastPathComponent
+        return folder.isEmpty ? unique : "\(folder)/\(unique)"
+    }
+
+    /// Remembers a linked file with a macOS bookmark, so it can be found after it moves.
+    public func saveBookmark(for url: URL) throws {
+        bookmarks[url.path] = try url.bookmarkData()
+        try saveBookmarks()
+    }
+
+    /// Where a linked file went, when it's no longer at `url`: its bookmark's answer,
+    /// unless that's the Trash. The bookmark is filed under the new path.
+    public func locateMovedFile(_ url: URL) throws -> URL? {
+        guard !fileManager.fileExists(atPath: url.path), let data = bookmarks[url.path] else { return nil }
+        var stale = false
+        guard let found = try? URL(resolvingBookmarkData: data, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
+              found.path != url.path, !found.path.contains("/.Trash/"),
+              fileManager.fileExists(atPath: found.path) else { return nil }
+        bookmarks[url.path] = nil
+        bookmarks[found.path] = (try? found.bookmarkData()) ?? data
+        try saveBookmarks()
+        return found
+    }
+
+    private func saveBookmarks() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try write(try encoder.encode(bookmarks), to: bookmarksURL)
     }
 
     /// Moves a file inside a topic (like `files/runbook.pdf`) to the Trash; returns where it went.

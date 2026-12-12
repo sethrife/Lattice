@@ -14,7 +14,11 @@ func sampleVault() throws -> (vault: Vault, root: URL, trash: URL) {
     try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
     try FileManager.default.copyItem(at: source, to: dir)
     let vault = Vault(root: dir) { url in
-        let target = trash.appending(path: url.lastPathComponent)
+        // Like the real Trash, a second item with the same name gets a different one.
+        var target = trash.appending(path: url.lastPathComponent)
+        if FileManager.default.fileExists(atPath: target.path) {
+            target = trash.appending(path: "\(UUID().uuidString) \(url.lastPathComponent)")
+        }
         try FileManager.default.moveItem(at: url, to: target)
         return target
     }
