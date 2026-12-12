@@ -3,7 +3,9 @@ import LatticeKit
 
 /// Self-test with real input: key, mouse, and paste events go through AppKit
 /// and WebKit into the editor, the way a person's typing and clicks do.
-/// Events stay inside Lattice; the clipboard is put back afterwards.
+/// Events go straight to Lattice's window, so the checks work even while you're
+/// using another app (macOS may not let Lattice become active then).
+/// The clipboard is put back afterwards.
 extension SelfTest {
     static func checkEditorInput(_ model: AppModel, root: URL) async {
         func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
@@ -24,6 +26,7 @@ extension SelfTest {
         }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        if ProcessInfo.processInfo.environment["SELFTEST_INACTIVE"] == "1" { NSApp.deactivate() }
         editor.focus(line: 5)
         await wait(300)
 
@@ -60,7 +63,7 @@ extension SelfTest {
         pasteboard.clearContents()
         pasteboard.writeObjects([image])
         press("\r", code: 36, window)
-        press("v", code: 9, flags: .command, window)
+        NSApp.sendAction(#selector(NSText.paste(_:)), to: editor.webView, from: nil) // what Edit › Paste (Command-V) sends
         await wait(800)
         pasteboard.clearContents()
         pasteboard.writeObjects(saved.map { types in
@@ -71,6 +74,15 @@ extension SelfTest {
         let assets = (try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Lattice/assets").path)) ?? []
         check("Command-V with an image saves it to assets/", assets.contains { $0.hasPrefix("Pasted image") })
         check("and puts the image in the note", await text().contains("![](assets/Pasted%20image"))
+
+        // A click on a window that isn't key only brings it forward, so these need it key.
+        window.makeKeyAndOrderFront(nil)
+        await wait(200)
+        guard window.isKeyWindow else {
+            skip("clicking a checkbox ticks it", "Lattice's window wasn't active (macOS keeps focus with the app you're using)")
+            skip("clicking a wiki-link opens the note", "same")
+            return
+        }
 
         // Click the checkbox on line 1 (the cursor is further down, so it shows as a checkbox).
         if let point = await center(of: ".cm-checkbox", in: editor) {
@@ -107,7 +119,7 @@ extension SelfTest {
                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                                context: nil, characters: characters, charactersIgnoringModifiers: characters,
                                                isARepeat: false, keyCode: code) else { continue }
-            NSApp.sendEvent(event)
+            window.sendEvent(event)
         }
     }
 

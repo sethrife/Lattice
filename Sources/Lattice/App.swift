@@ -1,4 +1,5 @@
 import AppKit
+import Quartz
 import SwiftUI
 
 // Lattice
@@ -43,6 +44,13 @@ struct LatticeApp: App {
                 Button("Add Link…") { model.beginAddLink() }
                     .keyboardShortcut("l")
                     .disabled(model.currentTopicID == nil)
+                Button("Add Files…") { model.chooseFiles() }
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
+                    .disabled(model.currentTopicID == nil)
+                Button("Quick Look") {
+                    if let hovered = model.hoveredFile { model.quickLook(hovered.tile, in: hovered.topic) } else { NSSound.beep() }
+                }
+                .keyboardShortcut("y")
                 Divider()
                 Button("Open Vault…") { model.chooseVault() }
                     .keyboardShortcut("o")
@@ -88,6 +96,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Started from a terminal, the process is not a foreground app yet.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+    }
+
+    // Quick Look: the panel asks the responder chain, which ends here, for its files.
+    // AppKit calls these on the main thread.
+    nonisolated override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+
+    nonisolated override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated { panel.dataSource = QuickLookController.shared }
+    }
+
+    nonisolated override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated { panel.dataSource = nil }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

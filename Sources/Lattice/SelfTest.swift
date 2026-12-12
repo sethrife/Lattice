@@ -10,6 +10,7 @@ enum SelfTest {
     static var exitCode: Int32 = 0
     private static var failures = 0
     private static var count = 0
+    private static var skipped = 0
 
     static func runIfRequested(model: AppModel) {
         guard requested else { return }
@@ -95,11 +96,13 @@ enum SelfTest {
             } else {
                 check("search finds first-week", false)
             }
+            await checkFiles(model, root: root)
             await checkEditorInput(model, root: root)
             await checkEditor(model, root: root)
             model.removeSampleCopy()
 
-            print(failures == 0 ? "SELFTEST PASS \(count) checks" : "SELFTEST FAIL \(failures) of \(count) checks")
+            let skips = skipped > 0 ? ", \(skipped) skipped" : ""
+            print(failures == 0 ? "SELFTEST PASS \(count) checks\(skips)" : "SELFTEST FAIL \(failures) of \(count) checks\(skips)")
             finish(code: failures == 0 ? 0 : 1)
         }
     }
@@ -162,6 +165,12 @@ enum SelfTest {
               disk("Lattice/deploy-steps (conflict).md") == "Theirs." && disk(note).hasSuffix("Mine."))
         model.alert = nil
         editor.saveDelay = .milliseconds(500)
+    }
+
+    /// A check that couldn't run this time, with why. It doesn't count as a failure.
+    static func skip(_ name: String, _ reason: String) {
+        skipped += 1
+        print("SKIP \(name): \(reason)")
     }
 
     static func check(_ name: String, _ ok: Bool, _ detail: String = "") {

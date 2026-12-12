@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import WebKit
 import Observation
 import LatticeKit
 
@@ -35,6 +36,7 @@ struct NamePrompt: Identifiable {
         case renameTopic(Topic.ID)
         case renameNote(Topic.ID, Note.ID)
         case renameSection(Topic.ID, BoardKind, TileSection.ID)
+        case renameFile(Topic.ID, Tile.ID)
     }
 
     let id = UUID()
@@ -48,15 +50,37 @@ struct NamePrompt: Identifiable {
         case .renameTopic: "Rename Topic"
         case .renameNote: "Rename Note"
         case .renameSection: "Rename Section"
+        case .renameFile: "Rename File"
         }
     }
 
     var actionTitle: String {
         switch kind {
         case .newTopic, .newNote, .newSection: "Create"
-        case .renameTopic, .renameNote, .renameSection: "Rename"
+        case .renameTopic, .renameNote, .renameSection, .renameFile: "Rename"
         }
     }
+}
+
+/// Files over 50 MB waiting for "copy or link".
+struct LargeFilesPrompt: Identifiable {
+    let id = UUID()
+    let small: [URL]
+    let large: [URL]
+    let topic: Topic.ID
+    let section: String?
+    let target: Tile.ID?
+
+    var title: String {
+        large.count == 1 ? "“\(large[0].lastPathComponent)” is over 50 MB" : "\(large.count) files are over 50 MB"
+    }
+}
+
+/// A file tile whose file can't be found, waiting for Locate… or Remove.
+struct MissingTile: Identifiable {
+    var id: Tile.ID { tile.id }
+    let topic: Topic.ID
+    let tile: Tile
 }
 
 struct AlertMessage: Identifiable {
@@ -95,7 +119,13 @@ final class AppModel {
     var alert: AlertMessage?
     /// A `[[wiki-link]]` to a note that doesn't exist; an alert offers to create it.
     var missingWikiLink: String?
+    var largeFilesPrompt: LargeFilesPrompt?
+    var missingTile: MissingTile?
+    /// The file tile under the pointer: Space shows it in Quick Look.
+    @ObservationIgnored var hoveredFile: (topic: Topic.ID, tile: Tile)?
     let favicons = FaviconCache()
+    let thumbnails = ThumbnailCache()
+    @ObservationIgnored private var keyMonitor: Any?
     @ObservationIgnored let editor = EditorController()
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var sampleCopy: URL?
@@ -112,6 +142,10 @@ final class AppModel {
     /// Opens the remembered vault. Test runs open their own copy of the sample vault instead.
     init() {
         editor.model = self
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.handleSpace(event) else { return event }
+            return nil
+        }
         guard !Self.isTestRun else { return }
         if let path = ProcessInfo.processInfo.environment["APP_VAULT"], !path.isEmpty {
             openVault(URL(fileURLWithPath: path), remember: false)
@@ -293,6 +327,7 @@ final class AppModel {
         case .renameTopic(let id): id
         case .renameNote(_, let id): (id as NSString).deletingPathExtension
         case .renameSection(let topic, let board, let id): self.topic(topic)?[board].sections.first { $0.id == id }?.title ?? ""
+        case .renameFile(let topic, let id): self.topic(topic)?.files.tile(id: id)?.title ?? ""
         case .newTopic, .newNote, .newSection: ""
         }
         nameDraft = text
@@ -335,6 +370,8 @@ final class AppModel {
             if selection == .note(topic, id) { selection = .note(topic, newID) }
         case .renameSection(let topic, let kind, let id):
             perform("rename the section") { try $0.renameSection(id, to: name, kind: kind, in: topic) }
+        case .renameFile(let topic, let id):
+            perform("rename the file") { try $0.renameFileTile(id, to: name, in: topic) }
         }
         editor.sendTitles()
     }
@@ -475,7 +512,25 @@ final class AppModel {
         recentlyDeleted.removeAll { ids.contains($0.id) }
     }
 
-    /// A drop on a tile (it takes that tile's place) or on a section (it goes to the end).
+    /// A drop on a board: tiles move; web links (Links board) and files (Files board) are added.
+    /// On a tile it takes that tile's place; on a section it goes to the end.
+    func drop(_ drops: [BoardDrop], kind: BoardKind, in topicID: Topic.ID, section: String?, onto target: Tile.ID?) -> Bool {
+        let items = drops.compactMap { if case .item(let item) = $0 { item } else { nil } }
+        if !items.isEmpty { return drop(items, kind: kind, in: topicID, section: section, onto: target) }
+        let urls = drops.compactMap { if case .url(let url) = $0 { url } else { nil } }
+        switch kind {
+        case .links:
+            let links = urls.filter { !$0.isFileURL }
+            for url in links { addLink(url.absoluteString, in: topicID, section: section, onto: target) }
+            return !links.isEmpty
+        case .files:
+            let files = urls.filter(\.isFileURL)
+            if !files.isEmpty { addFiles(files, to: topicID, section: section, onto: target) }
+            return !files.isEmpty
+        }
+    }
+
+    /// A tile dropped on a tile (it takes that tile's place) or on a section (it goes to the end).
     func drop(_ items: [DragItem], kind: BoardKind, in topicID: Topic.ID, section: String?, onto target: Tile.ID?) -> Bool {
         guard case .tile(let itemKind, let itemTopic, let id)? = items.first,
               itemKind == kind.rawValue, itemTopic == topicID else { return false }
@@ -506,13 +561,13 @@ final class AppModel {
     }
 
     /// Adds the link at once with its host as the title, then swaps in the page title when it arrives.
-    func addLink(_ text: String, in topicID: Topic.ID) {
+    func addLink(_ text: String, in topicID: Topic.ID, section: String? = nil, onto target: Tile.ID? = nil) {
         guard let url = Self.linkURL(from: text) else {
             NSSound.beep()
             return
         }
         isAddingLink = false
-        guard let id = perform("add the link", { try $0.addLink(url, in: topicID) }) else { return }
+        guard let id = perform("add the link", { try $0.addLink(url, in: topicID, section: section, onto: target) }) else { return }
         highlightedTileID = id
         let placeholder = url.host() ?? url.absoluteString
         Task { @MainActor in
@@ -535,13 +590,117 @@ final class AppModel {
         return url
     }
 
+    // MARK: - Files
+
+    /// Adds files to a topic's Files board. Up to 50 MB they're copied; over that,
+    /// an alert asks whether to copy or link. Folders are left out, with a note.
+    func addFiles(_ urls: [URL], to topicID: Topic.ID, section: String? = nil, onto target: Tile.ID? = nil) {
+        let folders = urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+        let files = urls.filter { !folders.contains($0) }
+        if !folders.isEmpty {
+            alert = AlertMessage(title: folders.count == 1 ? "“\(folders[0].lastPathComponent)” is a folder" : "\(folders.count) folders weren't added",
+                                 message: "Lattice adds files, not folders. Add the files inside instead.")
+        }
+        if selection != .files(topicID) { selection = .files(topicID) }
+        let large = files.filter(Vault.isLarge)
+        let small = files.filter { !large.contains($0) }
+        if large.isEmpty {
+            finishAddingFiles(small.map { ($0, .copy) }, to: topicID, section: section, onto: target)
+        } else {
+            largeFilesPrompt = LargeFilesPrompt(small: small, large: large, topic: topicID, section: section, target: target)
+        }
+    }
+
+    /// The answer to the over-50 MB question; nil cancels the large files only.
+    func resolveLargeFiles(_ prompt: LargeFilesPrompt, mode: VaultStore.FileAddMode?) {
+        largeFilesPrompt = nil
+        let large: [(URL, VaultStore.FileAddMode)] = mode.map { mode in prompt.large.map { ($0, mode) } } ?? []
+        finishAddingFiles(prompt.small.map { ($0, .copy) } + large, to: prompt.topic, section: prompt.section, onto: prompt.target)
+    }
+
+    private func finishAddingFiles(_ files: [(URL, VaultStore.FileAddMode)], to topicID: Topic.ID, section: String?, onto target: Tile.ID?) {
+        guard !files.isEmpty else { return }
+        let what = files.count == 1 ? "add “\(files[0].0.lastPathComponent)”" : "add the files"
+        if let ids = perform(what, { try $0.addFiles(files.map { (url: $0.0, mode: $0.1) }, in: topicID, section: section, onto: target) }) {
+            highlightedTileID = ids.last
+        }
+    }
+
+    /// File › Add Files…: an open panel for the current topic.
+    func chooseFiles() {
+        guard let topicID = currentTopicID else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Add"
+        panel.message = "Files up to 50 MB are copied into “\(topicID)”. Lattice asks about bigger ones."
+        guard panel.runModal() == .OK else { return }
+        addFiles(panel.urls, to: topicID)
+    }
+
+    func replaceFile(_ tile: Tile, in topicID: Topic.ID) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.prompt = "Replace"
+        panel.message = "Choose the newer version of “\(tile.displayTitle)”. The old copy goes to the Trash."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        perform("replace “\(tile.displayTitle)”") { try $0.replaceFile(tile.id, with: url, in: topicID) }
+    }
+
+    func locateFile(_ tile: Tile, in topicID: Topic.ID) {
+        missingTile = nil
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.prompt = "Locate"
+        panel.message = "Where is “\(tile.target.fileName ?? tile.displayTitle)” now?"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        perform("relink “\(tile.displayTitle)”") { try $0.relinkFile(tile.id, to: url, in: topicID) }
+    }
+
+    func fileURL(for tile: Tile, in topicID: Topic.ID) -> URL? { store?.fileURL(for: tile, in: topicID) }
+
+    /// Follows linked files that moved, when a Files board is shown.
+    func findMovedFiles(in topicID: Topic.ID) {
+        perform("update moved files") { try $0.findMovedFiles(in: topicID) }
+    }
+
+    func isMissing(_ tile: Tile, in topicID: Topic.ID) -> Bool { store?.isMissing(tile, in: topicID) ?? false }
+
+    /// Shows a file tile in Quick Look, or closes the panel when it already shows it.
+    func quickLook(_ tile: Tile, in topicID: Topic.ID) {
+        guard let url = fileURL(for: tile, in: topicID), !isMissing(tile, in: topicID) else {
+            NSSound.beep()
+            return
+        }
+        QuickLookController.shared.toggle([url])
+    }
+
+    /// Space over a file tile opens Quick Look, unless a text field or the editor is typing.
+    private func handleSpace(_ event: NSEvent) -> Bool {
+        guard event.keyCode == 49, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+              let window = NSApp.keyWindow, window.canBecomeMain, let hovered = hoveredFile else { return false }
+        if window.firstResponder is NSText { return false }
+        if let view = window.firstResponder as? NSView, view === editor.webView || view.isDescendant(of: editor.webView) { return false }
+        quickLook(hovered.tile, in: hovered.topic)
+        return true
+    }
+
     // MARK: - Opening
 
-    /// Opens a link in the default browser, or a file in its default app.
+    /// Opens a link in the default browser, or a file in its default app. A missing file asks what to do.
     func open(_ tile: Tile, in topicID: Topic.ID) {
         guard let url = store?.fileURL(for: tile, in: topicID) ?? tile.webURL else { return }
         if url.isFileURL, !FileManager.default.fileExists(atPath: url.path) {
-            alert = AlertMessage(title: "Can't find “\(tile.displayTitle)”", message: "\(url.path) was moved or deleted.")
+            if case .linkedFile = tile.target, perform("look for the file", { try $0.findMovedFiles(in: topicID) }) == true,
+               let found = topic(topicID)?.files.tile(id: tile.id), !isMissing(found, in: topicID),
+               let foundURL = fileURL(for: found, in: topicID) {
+                NSWorkspace.shared.open(foundURL)
+                return
+            }
+            missingTile = MissingTile(topic: topicID, tile: tile)
             return
         }
         NSWorkspace.shared.open(url)

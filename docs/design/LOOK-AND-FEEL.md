@@ -17,7 +17,7 @@ Later milestones must match this. Changing anything here needs the user's OK.
 | Medium | 176 × 112 | 32 | 16 | icon, title, host/file name |
 | Large | 240 × 152 | 44 | 16 | + description (2 lines) |
 - Card: `.background.secondary`; colored tiles tint 16 %, border 36 %; hover scales 1.02 with a soft shadow; search highlight is a 2 pt accent border.
-- Icons: letter on the tile color (no favicon yet), emoji, SF Symbol on the tile color, or the system file-type icon; linked files get a `link.circle.fill` badge.
+- Icons: letter on the tile color (until a favicon is cached, M3), emoji, SF Symbol on the tile color; files show a Quick Look thumbnail (radius 8 % of the icon, 0.5 pt separator hairline, M5) or else the system file-type icon. Linked files get a `link.circle.fill` badge; a missing file gets a multicolor `exclamationmark.triangle.fill` badge, a 50 % icon, and the subtitle "Can't find file".
 - Sections: `.headline` secondary heading, 32 pt between sections, 12 pt between tiles.
 
 ## Panels

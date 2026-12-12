@@ -282,6 +282,18 @@ public final class VaultStore {
         try updateTile(tile, kind: .files, in: topic)
     }
 
+    /// Follows linked files that moved since the topic loaded (when its Files board is
+    /// shown, or a missing file is clicked). Returns whether any were found.
+    @discardableResult
+    public func findMovedFiles(in topic: Topic.ID) throws -> Bool {
+        let k = key(.files, topic)
+        guard var file = boards[k], repairMovedFiles(&file) else { return false }
+        try vault.writeTileFile(file, in: topic)
+        boards[k] = file
+        if let i = topics.firstIndex(where: { $0.id == topic }) { topics[i].files = file.board }
+        return true
+    }
+
     /// A file tile whose file isn't there: deleted outside Lattice, or moved where its bookmark can't follow.
     public func isMissing(_ tile: Tile, in topic: Topic.ID) -> Bool {
         guard let url = fileURL(for: tile, in: topic) else { return false }

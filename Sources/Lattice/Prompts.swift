@@ -28,6 +28,29 @@ struct Prompts: ViewModifier {
             } message: { _ in
                 Text("Create it in “\(model.currentTopicID ?? "")”?")
             }
+            .alert(model.largeFilesPrompt?.title ?? "", isPresented: isPresent(\.largeFilesPrompt), presenting: model.largeFilesPrompt) { prompt in
+                Button("Copy into Vault") { model.resolveLargeFiles(prompt, mode: .copy) }
+                    .keyboardShortcut(.defaultAction)
+                Button(prompt.large.count == 1 ? "Link to Original" : "Link to Originals") { model.resolveLargeFiles(prompt, mode: .link) }
+                Button("Cancel", role: .cancel) { model.resolveLargeFiles(prompt, mode: nil) }
+            } message: { prompt in
+                Text(prompt.large.count == 1
+                     ? "Copy it into the vault, or link to the original where it is? A link stops working if the original is deleted."
+                     : "Copy them into the vault, or link to the originals where they are? A link stops working if the original is deleted.")
+            }
+            .alert("Can’t find “\(model.missingTile?.tile.displayTitle ?? "")”", isPresented: isPresent(\.missingTile), presenting: model.missingTile) { missing in
+                if case .linkedFile = missing.tile.target {
+                    Button("Locate…") { model.locateFile(missing.tile, in: missing.topic) }
+                        .keyboardShortcut(.defaultAction)
+                }
+                Button("Remove", role: .destructive) {
+                    model.missingTile = nil
+                    model.deleteTile(missing.tile.id, kind: .files, in: missing.topic)
+                }
+                Button("Cancel", role: .cancel) { model.missingTile = nil }
+            } message: { missing in
+                Text("“\(missing.tile.target.fileName ?? "")” was moved or deleted.")
+            }
             .alert(model.alert?.title ?? "", isPresented: isPresent(\.alert), presenting: model.alert) { _ in
                 Button("OK") { model.alert = nil }
             } message: { alert in

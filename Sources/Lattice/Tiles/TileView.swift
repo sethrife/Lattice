@@ -6,6 +6,9 @@ struct TileView: View {
     let tile: Tile
     let size: TileSize
     var isHighlighted = false
+    /// A file tile's file, for its Quick Look thumbnail.
+    var fileURL: URL?
+    var isMissing = false
     @State private var isHovering = false
 
     private var tint: Color? { tile.color?.color }
@@ -29,7 +32,7 @@ struct TileView: View {
         switch size {
         case .small:
             HStack(spacing: Space.sm) {
-                TileIconView(tile: tile, side: TileMetrics.icon(size))
+                TileIconView(tile: tile, side: TileMetrics.icon(size), fileURL: fileURL, isMissing: isMissing)
                 Text(tile.displayTitle)
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
@@ -38,12 +41,12 @@ struct TileView: View {
             .frame(maxHeight: .infinity)
         case .medium, .large:
             VStack(alignment: .leading, spacing: Space.xs) {
-                TileIconView(tile: tile, side: TileMetrics.icon(size))
+                TileIconView(tile: tile, side: TileMetrics.icon(size), fileURL: fileURL, isMissing: isMissing)
                 Spacer(minLength: 0)
                 Text(tile.displayTitle)
                     .font(size == .large ? .headline : .callout.weight(.semibold))
                     .lineLimit(1)
-                Text(tile.subtitle)
+                Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -66,6 +69,8 @@ struct TileView: View {
             .overlay { shape.strokeBorder(border, lineWidth: isHighlighted ? 2 : 1) }
     }
 
+    private var subtitle: String { isMissing ? "Can't find file" : tile.subtitle }
+
     private var helpText: String {
         var lines = [tile.displayTitle]
         switch tile.target {
@@ -74,6 +79,7 @@ struct TileView: View {
         case .linkedFile(let url): lines.append(url.path)
         }
         if let desc = tile.desc, !desc.isEmpty { lines.append(desc) }
+        if isMissing { lines.append("Can't find this file. Click to locate or remove it.") }
         return lines.joined(separator: "\n")
     }
 }

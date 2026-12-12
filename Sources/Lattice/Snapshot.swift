@@ -92,6 +92,7 @@ enum Snapshot {
                 for screen in PrototypeScreen.allCases where only?.contains(screen.rawValue) ?? true {
                     screen.apply(to: model)
                     try? await Task.sleep(for: .seconds(0.8))
+                    if screen == .files { try? await Task.sleep(for: .seconds(1)) } // Quick Look thumbnails
                     if screen == .note || screen == .noteEditing {
                         for _ in 0..<50 where !model.editor.isReady { try? await Task.sleep(for: .milliseconds(100)) }
                         try? await Task.sleep(for: .seconds(0.6))

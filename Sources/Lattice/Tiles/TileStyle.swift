@@ -32,6 +32,10 @@ enum TileMetrics {
 
     /// Icon corner radius as a share of the icon's side.
     static let iconRadiusRatio: CGFloat = 0.25
+    /// Corner radius of a Quick Look thumbnail (a page), as a share of the icon's side.
+    static let thumbnailRadiusRatio: CGFloat = 0.08
+    /// The hairline around a thumbnail, so a white page shows on a white card.
+    static let thumbnailBorder: CGFloat = 0.5
     /// How strongly a tile's color tints its card, and its border.
     static let tintOpacity = 0.16
     static let strokeOpacity = 0.36

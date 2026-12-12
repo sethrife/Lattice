@@ -25,15 +25,13 @@ struct TileBoardView: View {
             .gridArea("board")
         }
         .overlay { if board.allTiles.isEmpty && namedSections.isEmpty { emptyState } }
-        .dropDestination(for: URL.self) { urls, _ in
-            guard kind == .links else { return false }
-            let links = urls.filter { !$0.isFileURL }
-            for url in links { model.addLink(url.absoluteString, in: topic.id) }
-            return !links.isEmpty
+        .dropDestination(for: BoardDrop.self) { (drops: [BoardDrop], _: CGPoint) -> Bool in
+            model.drop(drops, kind: kind, in: topic.id, section: nil, onto: nil)
         }
         .contextMenu {
             Button("New Section…") { model.ask(.newSection(topic.id, kind)) }
         }
+        .task(id: topic.id) { if kind == .files { model.findMovedFiles(in: topic.id) } }
         .navigationTitle(topic.name)
         .navigationSubtitle(kind == .links ? "Links" : "Files")
         .toolbar { toolbar }
@@ -58,8 +56,8 @@ struct TileBoardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .dropDestination(for: DragItem.self) { items, _ in
-            model.drop(items, kind: kind, in: topic.id, section: section.title, onto: nil)
+        .dropDestination(for: BoardDrop.self) { drops, _ in
+            model.drop(drops, kind: kind, in: topic.id, section: section.title, onto: nil)
         } isTargeted: { setTarget("section/\(section.id)", $0) }
     }
 
@@ -91,37 +89,59 @@ struct TileBoardView: View {
 
     private func tileButton(_ tile: Tile, in section: TileSection) -> some View {
         let size = tile.effectiveSize(boardDefault: board.defaultSize)
+        let fileURL = model.fileURL(for: tile, in: topic.id)
+        let isMissing = fileURL != nil && model.isMissing(tile, in: topic.id)
         return Button { model.open(tile, in: topic.id) } label: {
             TileView(tile: tile, size: size,
-                     isHighlighted: model.highlightedTileID == tile.id || dropTarget == "tile/\(tile.id)")
+                     isHighlighted: model.highlightedTileID == tile.id || dropTarget == "tile/\(tile.id)",
+                     fileURL: fileURL, isMissing: isMissing)
         }
         .buttonStyle(.plain)
+        .onHover { inside in
+            guard fileURL != nil else { return }
+            if inside { model.hoveredFile = (topic.id, tile) } else if model.hoveredFile?.tile.id == tile.id { model.hoveredFile = nil }
+        }
         .draggable(DragItem.tile(kind: kind.rawValue, topic: topic.id, id: tile.id)) {
             TileView(tile: tile, size: size)
         }
-        .dropDestination(for: DragItem.self) { items, _ in
-            model.drop(items, kind: kind, in: topic.id, section: section.title, onto: tile.id)
+        .dropDestination(for: BoardDrop.self) { drops, _ in
+            model.drop(drops, kind: kind, in: topic.id, section: section.title, onto: tile.id)
         } isTargeted: { setTarget("tile/\(tile.id)", $0) }
-        .contextMenu { tileMenu(tile) }
+        .contextMenu { tileMenu(tile, isMissing: isMissing) }
         .popover(isPresented: editingBinding(tile.id), arrowEdge: .bottom) {
             TileEditor(draft: tile, kind: kind, topicID: topic.id)
         }
     }
 
     @ViewBuilder
-    private func tileMenu(_ tile: Tile) -> some View {
-        Button("Open") { model.open(tile, in: topic.id) }
-        Button("Edit…") { model.editingTileID = tile.id }
-        if let url = tile.webURL {
-            Button("Copy URL") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(url.absoluteString, forType: .string)
+    private func tileMenu(_ tile: Tile, isMissing: Bool) -> some View {
+        if isMissing {
+            if case .linkedFile = tile.target {
+                Button("Locate…") { model.locateFile(tile, in: topic.id) }
             }
-        } else if let url = model.store?.fileURL(for: tile, in: topic.id) {
-            Button("Show in Finder") { model.showInFinder(url) }
+            Button("Edit…") { model.editingTileID = tile.id }
+            Divider()
+            Button("Remove", role: .destructive) { model.deleteTile(tile.id, kind: kind, in: topic.id) }
+        } else {
+            Button("Open") { model.open(tile, in: topic.id) }
+            if let url = tile.webURL {
+                Button("Edit…") { model.editingTileID = tile.id }
+                Button("Copy URL") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                }
+            } else if let url = model.fileURL(for: tile, in: topic.id) {
+                Button("Quick Look") { model.quickLook(tile, in: topic.id) }
+                Button("Edit…") { model.editingTileID = tile.id }
+                Button("Rename…") { model.ask(.renameFile(topic.id, tile.id)) }
+                Button("Show in Finder") { model.showInFinder(url) }
+                if case .copiedFile = tile.target {
+                    Button("Replace with Newer Version…") { model.replaceFile(tile, in: topic.id) }
+                }
+            }
+            Divider()
+            Button("Delete", role: .destructive) { model.deleteTile(tile.id, kind: kind, in: topic.id) }
         }
-        Divider()
-        Button("Delete", role: .destructive) { model.deleteTile(tile.id, kind: kind, in: topic.id) }
     }
 
     private func setTarget(_ id: String, _ isTargeted: Bool) {
@@ -152,9 +172,8 @@ struct TileBoardView: View {
                         AddLinkView(topicID: topic.id)
                     }
             } else {
-                Button("Add File", systemImage: "plus") {}
-                    .disabled(true)
-                    .help("Adding files arrives in M5")
+                Button("Add Files", systemImage: "plus") { model.chooseFiles() }
+                    .help("Add files (Shift-Command-A)")
             }
         }
     }
