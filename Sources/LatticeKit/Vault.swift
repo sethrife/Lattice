@@ -216,6 +216,22 @@ public final class Vault {
         return trashed
     }
 
+    /// Moves a file inside a topic (like `files/runbook.pdf`) to the Trash; returns where it went.
+    @discardableResult
+    public func trashFile(_ relativePath: String, in topic: Topic.ID) throws -> URL? {
+        let url = topicURL(topic).appending(path: relativePath)
+        let trashed = try trash(url)
+        recordWrite(url)
+        return trashed
+    }
+
+    /// Saves which topics are expanded in the sidebar.
+    public func setExpanded(_ topics: [Topic.ID]) throws {
+        guard topics != state.expanded else { return }
+        state.expanded = topics
+        try saveState()
+    }
+
     public func moveNoteInOrder(_ id: Note.ID, in topic: Topic.ID, to index: Int) throws {
         state.noteOrder[topic] = Self.moving(id, to: index, in: try noteNames(in: topic))
         try saveState()

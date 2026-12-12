@@ -150,6 +150,28 @@ public struct TileFile: Sendable {
         return removed
     }
 
+    /// Moves a named section (heading, tiles, and its other lines) past its neighbor:
+    /// `by: -1` up, `by: 1` down. The unnamed top section stays first. Named
+    /// sections are separated by one blank line afterwards.
+    public mutating func moveSection(id: UUID, by offset: Int) {
+        let named = Array(sectionBounds().dropFirst())
+        guard let from = named.firstIndex(where: { $0.id == id }), named.indices.contains(from + offset) else { return }
+        let start = named[0].range.lowerBound - 1
+        let end = contentEnd
+        var blocks = named.map { bounds -> [Entry] in
+            var block = Array(entries[(bounds.range.lowerBound - 1)..<min(bounds.range.upperBound, end)])
+            while let last = block.last, case .text = last, Self.clean(last.raw).isEmpty { block.removeLast() }
+            return block
+        }
+        blocks.swapAt(from, from + offset)
+        var joined: [Entry] = []
+        for (i, block) in blocks.enumerated() {
+            if i > 0 { joined.append(.text(carriageReturn)) }
+            joined += block
+        }
+        entries.replaceSubrange(start..<end, with: joined)
+    }
+
     /// Sets `tileSize:` in the frontmatter, creating the frontmatter when there is none.
     public mutating func setDefaultSize(_ size: TileSize) {
         let line = "tileSize: \(size.rawValue)"

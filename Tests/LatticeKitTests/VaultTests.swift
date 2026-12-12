@@ -4,7 +4,7 @@ import Testing
 
 /// A temp copy of SampleVault/ with a test Trash folder, so tests never touch the real Trash.
 @MainActor
-private func sampleVault() throws -> (vault: Vault, root: URL, trash: URL) {
+func sampleVault() throws -> (vault: Vault, root: URL, trash: URL) {
     let source = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "SampleVault")
@@ -122,4 +122,13 @@ private func sampleVault() throws -> (vault: Vault, root: URL, trash: URL) {
                  root.appending(path: "Lattice/other.md.sb-22abc5fb-UNqPHy").path]
     #expect(vault.externalChanges(paths) == [other])
     #expect(vault.externalChanges(paths, now: .now.addingTimeInterval(5)).contains(own))
+}
+
+@MainActor @Test func trashFileAndSaveExpanded() throws {
+    let (vault, root, trash) = try sampleVault()
+    try vault.trashFile("files/runbook.pdf", in: "Lattice")
+    #expect(!FileManager.default.fileExists(atPath: root.appending(path: "Lattice/files/runbook.pdf").path))
+    #expect(FileManager.default.fileExists(atPath: trash.appending(path: "runbook.pdf").path))
+    try vault.setExpanded(["Team", "Lattice"])
+    #expect(Vault(root: root).state.expanded == ["Team", "Lattice"])
 }

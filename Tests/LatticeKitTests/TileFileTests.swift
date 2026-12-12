@@ -165,3 +165,19 @@ func roundTrip(_ text: String) {
     #expect(file.text.contains("- [Plan (v2)](files/Plan%20%28v2%29.pdf)"))
     #expect(TileFile(kind: .files, text: file.text).board.allTiles.count == 3)
 }
+
+@Test func moveSectionSwapsNamedSectionsWithTheirLines() {
+    let text = specLinks.replacingOccurrences(of: "careful!\" -->\n", with: "careful!\" -->\nA note under Environments.\n")
+    var file = TileFile(kind: .links, text: text)
+    let docs = file.board.sections[2]
+    file.moveSection(id: docs.id, by: -1)
+    #expect(file.board.sections.map(\.title) == [nil, "Docs", "Environments"])
+    #expect(file.text.contains("## Docs\n- [Spec](https://wiki.corp/lattice-spec) <!-- lattice: icon=emoji:📘 -->\n\n## Environments\n"))
+    #expect(file.text.hasSuffix("careful!\" -->\nA note under Environments.\n"))
+    let before = file.text
+    file.moveSection(id: docs.id, by: -1)
+    file.moveSection(id: file.board.sections[0].id, by: 1)
+    #expect(file.text == before)
+    file.moveSection(id: docs.id, by: 1)
+    #expect(file.text == text)
+}
