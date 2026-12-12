@@ -40,6 +40,8 @@ enum TileMetrics {
     static let tintOpacity = 0.16
     static let strokeOpacity = 0.36
     static let hoverScale: CGFloat = 1.02
+    /// The accent wash on a selected tile (⌘-click / Shift-click).
+    static let selectedTintOpacity = 0.12
     /// The outline on a sidebar row or empty section while something is dragged over it.
     static let dropRadius: CGFloat = 6
     static let dropLineWidth: CGFloat = 2

@@ -9,7 +9,7 @@ struct SidebarView: View {
 
     var body: some View {
         @Bindable var model = model
-        List(selection: $model.selection) {
+        List(selection: $model.sidebarSelection) {
             Section("Topics") {
                 ForEach(model.topics) { topic in
                     DisclosureGroup(isExpanded: expansion(topic.id)) {
@@ -30,6 +30,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .onDeleteCommand { model.deleteSelection() }
         .contextMenu {
             Button("New Topic…") { model.ask(.newTopic) }
         }

@@ -17,6 +17,8 @@ enum PrototypeScreen: String, CaseIterable {
     case editor
     case addLink = "add-link"
     case recentlyDeleted = "recently-deleted"
+    case tilesSelected = "tiles-selected"
+    case notesSelected = "notes-selected"
     case empty
 
     /// Puts the model into this screen's state, starting from a fresh copy of the sample vault
@@ -56,6 +58,15 @@ enum PrototypeScreen: String, CaseIterable {
                 }
             }
             model.selection = .recentlyDeleted
+        case .tilesSelected:
+            let order = model.topic("Lattice")?.links.allTiles.map(\.id) ?? []
+            for title in ["Dev", "Prod"] {
+                if let tile = model.topic("Lattice")?.links.allTiles.first(where: { $0.title == title }) {
+                    model.clickTile(tile, kind: .links, in: "Lattice", order: order, modifiers: .command)
+                }
+            }
+        case .notesSelected:
+            model.sidebarSelection = [.note("Lattice", "architecture.md"), .note("Lattice", "deploy-steps.md")]
         case .empty:
             model.setExpanded("Ideas", true)
             model.selection = .links("Ideas")

@@ -6,6 +6,8 @@ struct TileView: View {
     let tile: Tile
     let size: TileSize
     var isHighlighted = false
+    /// Picked with ⌘-click or Shift-click.
+    var isSelected = false
     /// A file tile's file, for its Quick Look thumbnail.
     var fileURL: URL?
     var isMissing = false
@@ -24,7 +26,7 @@ struct TileView: View {
             .onHover { isHovering = $0 }
             .help(helpText)
             .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
     @ViewBuilder
@@ -62,11 +64,13 @@ struct TileView: View {
 
     private var card: some View {
         let shape = RoundedRectangle(cornerRadius: TileMetrics.radius(size), style: .continuous)
-        let border = isHighlighted ? Palette.accent : (tint?.opacity(TileMetrics.strokeOpacity) ?? Color(nsColor: .separatorColor))
+        let accented = isHighlighted || isSelected
+        let border = accented ? Palette.accent : (tint?.opacity(TileMetrics.strokeOpacity) ?? Color(nsColor: .separatorColor))
         return shape
             .fill(.background.secondary)
             .overlay { if let tint { shape.fill(tint.opacity(TileMetrics.tintOpacity)) } }
-            .overlay { shape.strokeBorder(border, lineWidth: isHighlighted ? 2 : 1) }
+            .overlay { if isSelected { shape.fill(Palette.accent.opacity(TileMetrics.selectedTintOpacity)) } }
+            .overlay { shape.strokeBorder(border, lineWidth: accented ? 2 : 1) }
     }
 
     private var subtitle: String { isMissing ? "Can't find file" : tile.subtitle }

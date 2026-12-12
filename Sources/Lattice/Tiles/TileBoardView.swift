@@ -22,6 +22,8 @@ struct TileBoardView: View {
             }
             .padding(Space.margin)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { model.clearTileSelection() }
             .gridArea("board")
         }
         .overlay { if board.allTiles.isEmpty && namedSections.isEmpty { emptyState } }
@@ -91,9 +93,12 @@ struct TileBoardView: View {
         let size = tile.effectiveSize(boardDefault: board.defaultSize)
         let fileURL = model.fileURL(for: tile, in: topic.id)
         let isMissing = fileURL != nil && model.isMissing(tile, in: topic.id)
-        return Button { model.open(tile, in: topic.id) } label: {
+        return Button {
+            model.clickTile(tile, kind: kind, in: topic.id, order: board.allTiles.map(\.id))
+        } label: {
             TileView(tile: tile, size: size,
                      isHighlighted: model.highlightedTileID == tile.id || dropTarget == "tile/\(tile.id)",
+                     isSelected: model.isSelected(tile, kind: kind, in: topic.id),
                      fileURL: fileURL, isMissing: isMissing)
         }
         .buttonStyle(.plain)

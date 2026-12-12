@@ -95,14 +95,35 @@ struct AlertMessage: Identifiable {
 final class AppModel {
     private(set) var store: VaultStore?
     var expanded: Set<Topic.ID> = []
-    /// Choosing a note shows it in the editor; leaving it saves what was typed.
-    var selection: SidebarSelection? {
+    /// The sidebar's rows; ⌘-click and Shift-click select several notes.
+    /// Choosing one note shows it in the editor; leaving it saves what was typed.
+    var sidebarSelection: Set<SidebarSelection> = [] {
         didSet {
-            guard selection != oldValue else { return }
+            guard sidebarSelection != oldValue else { return }
             if case .note(let topic, let note)? = selection { editor.show(topic, note) } else { editor.flush() }
+            if let board = tileSelectionBoard, selection != (board.kind == .links ? .links(board.topic) : .files(board.topic)) {
+                clearTileSelection()
+            }
         }
     }
-    var recentlyDeleted: [DeletedTile] = []
+
+    /// The one selected row, or nil when none or several are selected.
+    var selection: SidebarSelection? {
+        get { sidebarSelection.count == 1 ? sidebarSelection.first : nil }
+        set { sidebarSelection = newValue.map { [$0] } ?? [] }
+    }
+
+    /// Tiles picked with ⌘-click or Shift-click, all on one board.
+    var selectedTiles: Set<Tile.ID> = []
+    var tileSelectionBoard: BoardRef?
+    @ObservationIgnored var tileAnchor: Tile.ID?
+    var pendingDeletion: PendingDeletion?
+    var restoreChoice: RestoreChoice?
+    /// The window's undo manager, set by ContentView: Edit › Undo and ⌘Z use it.
+    @ObservationIgnored weak var undoManager: UndoManager?
+    @ObservationIgnored let searchIndex = SearchIndex()
+
+    var recentlyDeleted: [DeletedTile] { store?.recentlyDeleted ?? [] }
     var isSearchPresented = false
     var searchQuery = ""
     var editingTileID: Tile.ID?
@@ -143,7 +164,7 @@ final class AppModel {
     init() {
         editor.model = self
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.handleSpace(event) else { return event }
+            guard let self, self.handleKey(event) else { return event }
             return nil
         }
         guard !Self.isTestRun else { return }
@@ -198,8 +219,8 @@ final class AppModel {
     func openVault(_ url: URL, remember: Bool = true) {
         editor.close()
         do {
-            // Test runs work on temp copies: deleting there must not fill the real Trash.
-            let trash: Vault.Trash? = Self.isTestRun ? { url in try FileManager.default.removeItem(at: url); return nil } : nil
+            // Test runs work on temp copies: their deletes go to a temp Trash, not yours, and undo still works.
+            let trash: Vault.Trash? = Self.isTestRun ? Self.testTrash : nil
             let store = try VaultStore(vault: Vault(root: url, trash: trash))
             self.store = store
             editor.vaultRoot = store.root
@@ -244,7 +265,18 @@ final class AppModel {
         return store != nil
     }
 
+    /// Test runs' Trash: a temp folder next to the sample vault copies.
+    private static let testTrashFolder = FileManager.default.temporaryDirectory.appending(path: "Lattice-test-trash-\(UUID().uuidString)")
+
+    private static let testTrash: Vault.Trash = { url in
+        try FileManager.default.createDirectory(at: testTrashFolder, withIntermediateDirectories: true)
+        let target = testTrashFolder.appending(path: "\(UUID().uuidString)-\(url.lastPathComponent)")
+        try FileManager.default.moveItem(at: url, to: target)
+        return target
+    }
+
     func removeSampleCopy() {
+        try? FileManager.default.removeItem(at: Self.testTrashFolder)
         watcher?.stop()
         if let sampleCopy { try? FileManager.default.removeItem(at: sampleCopy) }
         sampleCopy = nil
@@ -262,7 +294,10 @@ final class AppModel {
     }
 
     private func resetWindowState() {
-        recentlyDeleted = []
+        undoManager?.removeAllActions()
+        clearTileSelection()
+        pendingDeletion = nil
+        restoreChoice = nil
         isSearchPresented = false
         searchQuery = ""
         editingTileID = nil
@@ -299,7 +334,7 @@ final class AppModel {
 
     /// Runs a store change; on failure shows an alert that says what failed and why.
     @discardableResult
-    private func perform<T>(_ what: String, _ action: (VaultStore) throws -> T) -> T? {
+    func perform<T>(_ what: String, _ action: (VaultStore) throws -> T) -> T? {
         guard let store else { return nil }
         do {
             return try action(store)
@@ -373,22 +408,6 @@ final class AppModel {
         case .renameFile(let topic, let id):
             perform("rename the file") { try $0.renameFileTile(id, to: name, in: topic) }
         }
-        editor.sendTitles()
-    }
-
-    /// Topics go to the Trash only after the confirmation `topicToTrash` shows.
-    func trashTopic(_ id: Topic.ID) {
-        topicToTrash = nil
-        if editor.current?.topic == id { editor.close() }
-        perform("move “\(id)” to the Trash") { try $0.trashTopic(id) }
-        repairSelection()
-        editor.sendTitles()
-    }
-
-    func trashNote(_ id: Note.ID, in topic: Topic.ID) {
-        if let current = editor.current, current.topic == topic, current.note == id { editor.close() }
-        perform("move the note to the Trash") { try $0.trashNote(id, in: topic) }
-        repairSelection()
         editor.sendTitles()
     }
 
@@ -485,31 +504,6 @@ final class AppModel {
 
     func updateTile(_ tile: Tile, kind: BoardKind, in topicID: Topic.ID) {
         perform("save “\(tile.displayTitle)”") { try $0.updateTile(tile, kind: kind, in: topicID) }
-    }
-
-    /// Links and linked files go to Recently Deleted; a copied file goes to the Trash.
-    func deleteTile(_ tileID: Tile.ID, kind: BoardKind, in topicID: Topic.ID) {
-        guard let removed = perform("delete the tile", { try $0.removeTile(tileID, kind: kind, in: topicID) }) ?? nil else { return }
-        if editingTileID == tileID { editingTileID = nil }
-        if case .copiedFile = removed.tile.target { return }
-        recentlyDeleted.insert(DeletedTile(removed: removed, topicID: topicID, kind: kind), at: 0)
-    }
-
-    func restore(_ ids: Set<DeletedTile.ID>) {
-        for item in recentlyDeleted where ids.contains(item.id) {
-            guard topic(item.topicID) != nil else {
-                alert = AlertMessage(title: "Couldn't restore “\(item.removed.tile.displayTitle)”",
-                                     message: "The topic “\(item.topicID)” no longer exists.")
-                continue
-            }
-            if perform("restore “\(item.removed.tile.displayTitle)”", { try $0.restore(item.removed, kind: item.kind, in: item.topicID) }) != nil {
-                recentlyDeleted.removeAll { $0.id == item.id }
-            }
-        }
-    }
-
-    func deletePermanently(_ ids: Set<DeletedTile.ID>) {
-        recentlyDeleted.removeAll { ids.contains($0.id) }
     }
 
     /// A drop on a board: tiles move; web links (Links board) and files (Files board) are added.
@@ -678,13 +672,26 @@ final class AppModel {
         QuickLookController.shared.toggle([url])
     }
 
-    /// Space over a file tile opens Quick Look, unless a text field or the editor is typing.
-    private func handleSpace(_ event: NSEvent) -> Bool {
-        guard event.keyCode == 49, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
-              let window = NSApp.keyWindow, window.canBecomeMain, let hovered = hoveredFile else { return false }
+    /// Keys for the boards, unless a text field or the editor is typing: Space shows the
+    /// file under the pointer in Quick Look; ⌫ deletes selected tiles; Esc clears the selection.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+              let window = NSApp.keyWindow, window.canBecomeMain else { return false }
         if window.firstResponder is NSText { return false }
         if let view = window.firstResponder as? NSView, view === editor.webView || view.isDescendant(of: editor.webView) { return false }
-        quickLook(hovered.tile, in: hovered.topic)
+        switch event.keyCode {
+        case 49:
+            guard let hovered = hoveredFile else { return false }
+            quickLook(hovered.tile, in: hovered.topic)
+        case 51, 117:
+            guard !selectedTiles.isEmpty else { return false }
+            deleteSelection()
+        case 53:
+            guard !selectedTiles.isEmpty else { return false }
+            clearTileSelection()
+        default:
+            return false
+        }
         return true
     }
 

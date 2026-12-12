@@ -4,12 +4,14 @@ import LatticeKit
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         Group {
             if model.showsWelcome || model.store == nil { WelcomeView() } else { main }
         }
         .modifier(Prompts())
+        .onAppear { model.undoManager = undoManager }
         .task {
             SelfTest.runIfRequested(model: model)
             Snapshot.runIfRequested(model: model, openSettings: openSettings)
@@ -47,6 +49,11 @@ struct DetailView: View {
             }
         case .recentlyDeleted?:
             RecentlyDeletedView()
+        case nil where model.sidebarSelection.count > 1:
+            let notes = model.sidebarSelection.filter { if case .note = $0 { true } else { false } }.count
+            ContentUnavailableView(notes == model.sidebarSelection.count ? "\(notes) Notes Selected" : "\(model.sidebarSelection.count) Items Selected",
+                                   systemImage: "doc.on.doc",
+                                   description: Text(notes > 0 ? "Press Delete to move them to the Trash." : "Choose one item to see it."))
         case nil:
             ContentUnavailableView("Choose a Topic", systemImage: "sidebar.left",
                                    description: Text("Open a topic in the sidebar to see its links, files, and notes."))

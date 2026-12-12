@@ -99,6 +99,7 @@ enum SelfTest {
             await checkFiles(model, root: root)
             await checkEditorInput(model, root: root)
             await checkEditor(model, root: root)
+            await checkDeletion(model, root: root)
             model.removeSampleCopy()
 
             let skips = skipped > 0 ? ", \(skipped) skipped" : ""

@@ -7,7 +7,7 @@ struct SearchPanel: View {
     @FocusState private var isFocused: Bool
     @State private var selectedIndex = 0
 
-    private var hits: [SearchHit] { QuickSearch.search(model.searchQuery, in: model.topics) }
+    private var hits: [SearchHit] { model.search(model.searchQuery) }
 
     var body: some View {
         @Bindable var model = model

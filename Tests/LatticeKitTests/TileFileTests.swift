@@ -181,3 +181,25 @@ func roundTrip(_ text: String) {
     file.moveSection(id: docs.id, by: 1)
     #expect(file.text == text)
 }
+
+@Test func removedLinesComeBackExactly() {
+    let text = "---\nlattice: links\n---\n\n*   [Only](https://only.example)   <!-- lattice: color=red -->\n\n## Docs\n- [Spec](https://s.example)\n"
+    var file = TileFile(kind: .links, text: text)
+    let only = file.board.sections[0].tiles[0]
+    let spec = file.board.sections[1].tiles[0]
+    let first = file.removeTileKeepingLine(id: only.id)!
+    let second = file.removeTileKeepingLine(id: spec.id)!
+    file.restoreTile(second.removed, line: second.line)
+    file.restoreTile(first.removed, line: first.line)
+    #expect(file.text == text)
+    #expect(file.board.sections[0].tiles.map(\.id) == [only.id])
+}
+
+@Test func aStaleLinePositionFallsBackToTheSection() {
+    var file = TileFile(kind: .links, text: specLinks)
+    let dev = file.board.sections[1].tiles[0]
+    let removed = file.removeTileKeepingLine(id: dev.id)!
+    file.removeSection(id: file.board.sections[1].id)
+    file.restoreTile(removed.removed, line: removed.line)
+    #expect(file.board.sections[0].tiles.last?.title == "Dev")
+}

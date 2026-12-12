@@ -13,7 +13,7 @@ public struct Deletion: Sendable {
     public enum Item: Sendable {
         case note(topic: Topic.ID, id: Note.ID, trashed: URL?, index: Int)
         case topic(id: Topic.ID, trashed: URL?, index: Int, noteOrder: [String]?, expanded: Bool)
-        case tile(kind: BoardKind, topic: Topic.ID, removed: RemovedTile, trashedFile: URL?, entry: DeletedTile.ID?)
+        case tile(kind: BoardKind, topic: Topic.ID, removed: RemovedTile, line: TileFile.LinePosition?, trashedFile: URL?, entry: DeletedTile.ID?)
     }
 
     public let targets: [DeletionTarget]
@@ -56,16 +56,16 @@ extension VaultStore {
                     if case .copiedFile(let path) = tile.target, !isMissing(tile, in: topic) {
                         trashed = try vault.trashFile(path, in: topic)
                     }
-                    var removed: RemovedTile?
-                    try edit(kind, in: topic) { removed = $0.removeTile(id: id) }
-                    guard let removed else { continue }
+                    var result: (removed: RemovedTile, line: TileFile.LinePosition)?
+                    try edit(kind, in: topic) { result = $0.removeTileKeepingLine(id: id) }
+                    guard let removed = result?.removed else { continue }
                     var entryID: DeletedTile.ID?
                     if !isCopied(tile) {
                         let entry = DeletedTile(removed: removed, topicID: topic, kind: kind, deletedAt: now)
                         entries.append(entry)
                         entryID = entry.id
                     }
-                    deletion.items.append(.tile(kind: kind, topic: topic, removed: removed, trashedFile: trashed, entry: entryID))
+                    deletion.items.append(.tile(kind: kind, topic: topic, removed: removed, line: result?.line, trashedFile: trashed, entry: entryID))
                 case .note(let topic, let id):
                     let index = try vault.noteNames(in: topic).firstIndex(of: id) ?? 0
                     let trashed = try vault.trashNote(id, in: topic)
@@ -103,17 +103,14 @@ extension VaultStore {
         for item in deletion.items.reversed() {
             do {
                 switch item {
-                case .tile(let kind, let topic, let removed, let trashedFile, let entry):
+                case .tile(let kind, let topic, let removed, let line, let trashedFile, let entry):
                     guard self.topic(topic) != nil else {
                         throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "The topic “\(topic)” no longer exists, so “\(removed.tile.displayTitle)” wasn’t put back."])
                     }
                     if case .copiedFile(let path) = removed.tile.target, trashedFile != nil {
                         try vault.putBack(trashedFile, to: vault.topicURL(topic).appending(path: path))
                     }
-                    try edit(kind, in: topic) { file in
-                        let exists = file.board.sections.contains { $0.title == removed.sectionTitle }
-                        file.insertTile(removed.tile, inSection: exists ? removed.sectionTitle : nil, at: exists ? removed.index : nil)
-                    }
+                    try edit(kind, in: topic) { $0.restoreTile(removed, line: line) }
                     if let entry { restoredEntries.insert(entry) }
                 case .note(let topic, let id, let trashed, let index):
                     try vault.putBack(trashed, to: vault.noteURL(id, in: topic))

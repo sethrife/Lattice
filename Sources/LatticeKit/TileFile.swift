@@ -97,6 +97,33 @@ public struct TileFile: Sendable {
         return removed
     }
 
+    /// Where a removed tile's line was, and its exact text, so undo can put it back byte for byte.
+    public struct LinePosition: Sendable, Hashable {
+        let entry: Int
+        let raw: String
+    }
+
+    /// Removes a tile's line, remembering exactly where it was.
+    public mutating func removeTileKeepingLine(id: Tile.ID) -> (removed: RemovedTile, line: LinePosition)? {
+        guard let i = index(ofTile: id) else { return nil }
+        let raw = entries[i].raw
+        guard let removed = removeTile(id: id) else { return nil }
+        return (removed, LinePosition(entry: i, raw: raw))
+    }
+
+    /// Undo: the original line at its original place when that place is still in the tile's
+    /// section; otherwise the tile's position in its section, or the end of the top section.
+    public mutating func restoreTile(_ removed: RemovedTile, line: LinePosition?) {
+        if let line, line.entry >= frontmatterCount, line.entry <= entries.count,
+           let bounds = sectionBounds().first(where: { $0.range.lowerBound <= line.entry && line.entry <= $0.range.upperBound }),
+           bounds.title == removed.sectionTitle {
+            entries.insert(.tile(removed.tile, raw: line.raw), at: line.entry)
+            return
+        }
+        let exists = board.sections.contains { $0.title == removed.sectionTitle }
+        insertTile(removed.tile, inSection: exists ? removed.sectionTitle : nil, at: exists ? removed.index : nil)
+    }
+
     /// Inserts a tile into the section titled `section` (nil: the unnamed top section),
     /// before the tile now at `index`, or after the section's last tile. A section
     /// that doesn't exist yet is added at the end of the file.

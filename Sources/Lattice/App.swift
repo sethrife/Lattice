@@ -69,11 +69,9 @@ struct LatticeApp: App {
                 Button("Rename Topic…") { if let id = model.currentTopicID { model.ask(.renameTopic(id)) } }
                     .keyboardShortcut("r", modifiers: [.command, .option])
                     .disabled(model.currentTopicID == nil)
-                Button("Move Note to Trash") {
-                    if let (topic, note) = model.selectedNote { model.trashNote(note, in: topic) }
-                }
-                .keyboardShortcut(.delete, modifiers: .command)
-                .disabled(model.selectedNote == nil)
+                Button("Delete") { model.deleteSelection() }
+                    .keyboardShortcut(.delete, modifiers: .command)
+                    .disabled(model.deletionTargets.isEmpty)
                 Divider()
                 Button("Recently Deleted") {
                     model.showsWelcome = false

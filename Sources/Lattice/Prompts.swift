@@ -51,6 +51,20 @@ struct Prompts: ViewModifier {
             } message: { missing in
                 Text("“\(missing.tile.target.fileName ?? "")” was moved or deleted.")
             }
+            .alert(model.pendingDeletion?.title ?? "", isPresented: isPresent(\.pendingDeletion), presenting: model.pendingDeletion) { pending in
+                Button("Delete", role: .destructive) { model.delete(pending.targets) }
+                Button("Cancel", role: .cancel) { model.pendingDeletion = nil }
+            } message: { pending in
+                Text(pending.message)
+            }
+            .confirmationDialog("Restore to which topic?", isPresented: isPresent(\.restoreChoice), presenting: model.restoreChoice) { choice in
+                ForEach(model.topics) { topic in
+                    Button(topic.name) { model.restore(choice.ids, to: topic.id) }
+                }
+                Button("Cancel", role: .cancel) { model.restoreChoice = nil }
+            } message: { choice in
+                Text("The topic “\(choice.topicName)” no longer exists.")
+            }
             .alert(model.alert?.title ?? "", isPresented: isPresent(\.alert), presenting: model.alert) { _ in
                 Button("OK") { model.alert = nil }
             } message: { alert in
