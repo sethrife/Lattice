@@ -19,7 +19,7 @@ Later milestones must match this. Changing anything here needs the user's OK.
 | Large | 240 × 152 | 44 | 16 | + description (2 lines) |
 - Card: `.background.secondary`; colored tiles tint 16 %, border 36 %; hover scales 1.02 with a soft shadow; search highlight is a 2 pt accent border.
 - Icons: letter on the tile color (until a favicon is cached, M3), emoji, SF Symbol on the tile color; files show a Quick Look thumbnail (radius 8 % of the icon, 0.5 pt separator hairline, M5) or else the system file-type icon. Linked files get a `link.circle.fill` badge; a missing file gets a multicolor `exclamationmark.triangle.fill` badge, a 50 % icon, and the subtitle "Can't find file".
-- Sections: `.headline` secondary heading above a box holding the section's tiles: 1 pt separator border, 12 pt padding, corners concentric with the tiles (tile radius + 12). An empty section's box says "Drag links here" (or files). While a drag is anywhere over a section, its box gets a 2 pt accent border and a light accent wash. 8 pt from heading to box, 32 pt between sections, 12 pt between tiles.
+- Sections: `.headline` secondary heading above a box holding the section's tiles: tertiary system fill (5%) with a 1 pt tertiary-label line (26%), so it shows on a non-Retina screen, 12 pt padding, corners concentric with the tiles (tile radius + 12). An empty section's box says "Drag links here" (or files). While a drag is anywhere over a section, its box gets a 2 pt accent border and a light accent wash. 8 pt from heading to box, 32 pt between sections, 12 pt between tiles.
 
 ## Panels
 - Tile editor: popover, grouped form, 360 wide; changes apply live.

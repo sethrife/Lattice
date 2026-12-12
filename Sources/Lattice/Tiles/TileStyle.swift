@@ -52,6 +52,10 @@ enum TileMetrics {
     /// corners concentric with the board's tiles.
     static let sectionPadding: CGFloat = Space.md
     static let sectionLineWidth: CGFloat = 1
+    /// The box's fill and line: system colors strong enough to show on a non-Retina screen
+    /// (the separator color alone, 10%, nearly vanished there).
+    static let sectionFill = Color(nsColor: .tertiarySystemFill)
+    static let sectionBorder = Color(nsColor: .tertiaryLabelColor)
     static func sectionRadius(_ size: TileSize) -> CGFloat { radius(size) + sectionPadding }
 }
 

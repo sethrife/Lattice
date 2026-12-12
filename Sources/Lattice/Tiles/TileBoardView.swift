@@ -67,9 +67,9 @@ struct TileBoardView: View {
             }
             .padding(TileMetrics.sectionPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { shape.fill(Palette.accent.opacity(isTargeted ? TileMetrics.dropTintOpacity : 0)) }
+            .background { shape.fill(isTargeted ? Palette.accent.opacity(TileMetrics.dropTintOpacity) : TileMetrics.sectionFill) }
             .overlay {
-                shape.strokeBorder(isTargeted ? Palette.accent : Color(nsColor: .separatorColor),
+                shape.strokeBorder(isTargeted ? Palette.accent : TileMetrics.sectionBorder,
                                    lineWidth: isTargeted ? TileMetrics.dropLineWidth : TileMetrics.sectionLineWidth)
             }
         }
