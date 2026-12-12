@@ -121,7 +121,22 @@ func sampleVault() throws -> (vault: Vault, root: URL, trash: URL) {
                  root.appending(path: "Lattice/.hi.md.tmp").path, "/elsewhere/x.md",
                  root.appending(path: "Lattice/other.md.sb-22abc5fb-UNqPHy").path]
     #expect(vault.externalChanges(paths) == [other])
-    #expect(vault.externalChanges(paths, now: .now.addingTimeInterval(5)).contains(own))
+    // A file Lattice wrote stays its own while it still holds what Lattice wrote, however late the event comes.
+    #expect(vault.externalChanges([own], now: .now.addingTimeInterval(60)).isEmpty)
+    // Another app's edit counts at once, even a moment after Lattice's own save.
+    try "changed elsewhere".write(toFile: own, atomically: true, encoding: .utf8)
+    #expect(vault.externalChanges([own]) == [own])
+    // So does deleting it.
+    try FileManager.default.removeItem(atPath: own)
+    #expect(vault.externalChanges([own]) == [own])
+}
+
+@MainActor @Test func ownMovesCountForTwoSeconds() throws {
+    let (vault, root, _) = try sampleVault()
+    let renamed = try vault.renameNote("architecture.md", in: "Lattice", to: "design")
+    let paths = [root.appending(path: "Lattice/architecture.md").path, root.appending(path: "Lattice/\(renamed)").path]
+    #expect(vault.externalChanges(paths).isEmpty)
+    #expect(vault.externalChanges(paths, now: .now.addingTimeInterval(5)) == paths)
 }
 
 @MainActor @Test func trashFileAndSaveExpanded() throws {

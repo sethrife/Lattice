@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Ordering and window state kept in `.lattice/state.json` (spec §4).
@@ -22,13 +23,17 @@ public final class Vault {
     /// Moves an item to the Trash and returns where it went.
     public typealias Trash = (URL) throws -> URL?
 
-    /// How long a path Lattice wrote counts as its own change.
+    /// How long a folder Lattice created, moved, or trashed counts as its own change.
     static let ownWriteWindow: TimeInterval = 2
 
     public let root: URL
     public private(set) var state: VaultState
     private let trash: Trash
+    /// Folders and moves Lattice made recently, by path.
     private var recentWrites: [String: Date] = [:]
+    /// A fingerprint of what Lattice last wrote to each file. An event for a file
+    /// that still matches is Lattice's own; anything else is another app's change.
+    private var writtenContent: [String: SHA256Digest] = [:]
     private var fileManager: FileManager { .default }
 
     /// `trash` defaults to the macOS Trash; tests pass their own.
@@ -250,7 +255,8 @@ public final class Vault {
     // MARK: - Changes from outside
 
     /// The FileWatcher paths that are real outside changes: inside the vault, not
-    /// hidden (`.lattice/`), not an atomic-save temporary file, and not written by Lattice in the last 2 s.
+    /// hidden (`.lattice/`), not an atomic-save temporary file, and not Lattice's own:
+    /// a file whose contents are still what Lattice wrote, or a folder or move it made in the last 2 s.
     public func externalChanges(_ paths: [String], now: Date = .now) -> [String] {
         recentWrites = recentWrites.filter { now.timeIntervalSince($0.value) < Self.ownWriteWindow }
         let prefix = root.path + "/"
@@ -260,6 +266,10 @@ public final class Vault {
             guard !relative.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { return false }
             // Atomic saves write a short-lived "name.sb-xxxxxxxx-XXXXXX" file next to the real one.
             guard relative.split(separator: "/").last?.contains(#/\.sb-[0-9a-f]+-\w+$/#) != true else { return false }
+            if let digest = writtenContent[path] {
+                guard let data = FileManager.default.contents(atPath: path) else { return true }
+                return SHA256.hash(data: data) != digest
+            }
             return recentWrites[path] == nil
         }
     }
@@ -269,7 +279,7 @@ public final class Vault {
     private func write(_ data: Data, to url: URL) throws {
         try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
-        recordWrite(url)
+        writtenContent[url.path] = SHA256.hash(data: data)
     }
 
     private func move(_ source: URL, to destination: URL) throws {
@@ -278,8 +288,10 @@ public final class Vault {
         recordWrite(destination)
     }
 
+    /// Paths are built from the canonical root; standardizing would strip /private.
     private func recordWrite(_ url: URL) {
-        recentWrites[url.path] = .now  // built from the canonical root; standardizing would strip /private
+        recentWrites[url.path] = .now
+        writtenContent[url.path] = nil
     }
 
     private func saveState() throws {

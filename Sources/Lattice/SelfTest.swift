@@ -95,6 +95,7 @@ enum SelfTest {
             } else {
                 check("search finds first-week", false)
             }
+            await checkEditorInput(model, root: root)
             await checkEditor(model, root: root)
             model.removeSampleCopy()
 
@@ -144,8 +145,9 @@ enum SelfTest {
         check("a pasted image is saved to assets/", assets.contains { $0.hasPrefix("Pasted image") && $0.hasSuffix(".gif") })
         check("and its Markdown goes in the note", await editor.evaluate("lattice.getText()")?.contains("![](assets/Pasted%20image") == true)
 
-        // Lattice ignores changes to files it wrote in the last 2 s, so wait that out first.
-        await wait(2600)
+        // Let the autosave after the paste finish, then edit from "another app" right away:
+        // Lattice tells its own saves apart by content, so this still counts.
+        await wait(700)
         let outside = "# Deploy steps\n\nChanged in another app.\n"
         try? outside.write(to: root.appending(path: note), atomically: true, encoding: .utf8)
         for _ in 0..<30 where await editor.evaluate("lattice.getText()") != outside { await wait(100) }
@@ -162,7 +164,7 @@ enum SelfTest {
         editor.saveDelay = .milliseconds(500)
     }
 
-    private static func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+    static func check(_ name: String, _ ok: Bool, _ detail: String = "") {
         count += 1
         if !ok { failures += 1 }
         print(ok ? "PASS \(name)" : "FAIL \(name)\(detail.isEmpty ? "" : ": \(detail)")")
