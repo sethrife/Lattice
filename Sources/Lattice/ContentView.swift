@@ -39,7 +39,9 @@ struct DetailView: View {
             board(id, .files)
         case .note(let topicID, let noteID)?:
             if let topic = model.topic(topicID), let note = topic.notes.first(where: { $0.id == noteID }) {
-                NoteMockView(topic: topic, note: note)
+                NoteEditorView(controller: model.editor)
+                    .navigationTitle(note.title)
+                    .navigationSubtitle(topic.name)
             } else {
                 missing
             }

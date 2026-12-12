@@ -12,6 +12,7 @@ enum PrototypeScreen: String, CaseIterable {
     case linksLarge = "links-large"
     case files
     case note
+    case noteEditing = "note-editing"
     case search
     case editor
     case addLink = "add-link"
@@ -38,7 +39,7 @@ enum PrototypeScreen: String, CaseIterable {
             model.setDefaultSize(.large, for: .links, in: "Lattice")
         case .files:
             model.selection = .files("Lattice")
-        case .note:
+        case .note, .noteEditing:
             model.selection = .note("Lattice", "deploy-steps.md")
         case .search:
             model.isSearchPresented = true
@@ -91,6 +92,14 @@ enum Snapshot {
                 for screen in PrototypeScreen.allCases where only?.contains(screen.rawValue) ?? true {
                     screen.apply(to: model)
                     try? await Task.sleep(for: .seconds(0.8))
+                    if screen == .note || screen == .noteEditing {
+                        for _ in 0..<50 where !model.editor.isReady { try? await Task.sleep(for: .milliseconds(100)) }
+                        try? await Task.sleep(for: .seconds(0.6))
+                        if screen == .noteEditing {
+                            model.editor.focus(line: 3)
+                            try? await Task.sleep(for: .seconds(0.5))
+                        }
+                    }
                     capture(to: "\(dir)/\(screen.rawValue)-\(mode).png")
                     if screen == .editor || screen == .addLink {
                         let popover = NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }

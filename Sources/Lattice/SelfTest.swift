@@ -95,11 +95,71 @@ enum SelfTest {
             } else {
                 check("search finds first-week", false)
             }
+            await checkEditor(model, root: root)
             model.removeSampleCopy()
 
             print(failures == 0 ? "SELFTEST PASS \(count) checks" : "SELFTEST FAIL \(failures) of \(count) checks")
             finish(code: failures == 0 ? 0 : 1)
         }
+    }
+
+    /// The note editor: showing, autosave, wiki-links, pasted images, and outside edits.
+    private static func checkEditor(_ model: AppModel, root: URL) async {
+        func disk(_ path: String) -> String { (try? String(contentsOf: root.appending(path: path), encoding: .utf8)) ?? "" }
+        func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appending(path: path).path) }
+        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        let editor = model.editor
+        let note = "Lattice/deploy-steps.md"
+
+        for _ in 0..<50 where !editor.isReady { await wait(100) }
+        check("the editor page loads", editor.isReady)
+        model.selection = .note("Lattice", "deploy-steps.md")
+        await wait(500)
+        let shown = await editor.evaluate("lattice.getText()")
+        check("choosing a note shows its text", shown == disk(note) && shown?.hasPrefix("# Deploy steps") == true)
+
+        _ = await editor.evaluate("lattice.insert('\\nTyped in the self-test.'); ''")
+        await wait(1000)
+        check("typing saves about 500 ms later", disk(note).hasSuffix("Typed in the self-test."))
+        _ = await editor.evaluate("lattice.insert('\\nTyped, then switched.'); ''")
+        await wait(100)
+        model.selection = .links("Lattice")
+        check("leaving a note saves it at once", disk(note).hasSuffix("Typed, then switched."))
+
+        model.selection = .note("Lattice", "deploy-steps.md")
+        model.openWikiLink("Architecture")
+        check("a wiki-link opens its note in any topic", model.selection == .note("Team", "architecture.md"))
+        model.selection = .note("Lattice", "deploy-steps.md")
+        model.openWikiLink("rollback-plan")
+        check("a missing wiki-link offers to create the note", model.missingWikiLink == "rollback-plan")
+        model.createNoteForWikiLink()
+        check("creating it makes the note in this topic", model.selection == .note("Lattice", "rollback-plan.md") && exists("Lattice/rollback-plan.md"))
+
+        model.selection = .note("Lattice", "deploy-steps.md")
+        await wait(400)
+        let gif = Data(base64Encoded: "R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==")!
+        editor.savePastedImage(gif, mime: "image/gif", id: 1)
+        await wait(400)
+        let assets = (try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Lattice/assets").path)) ?? []
+        check("a pasted image is saved to assets/", assets.contains { $0.hasPrefix("Pasted image") && $0.hasSuffix(".gif") })
+        check("and its Markdown goes in the note", await editor.evaluate("lattice.getText()")?.contains("![](assets/Pasted%20image") == true)
+
+        // Lattice ignores changes to files it wrote in the last 2 s, so wait that out first.
+        await wait(2600)
+        let outside = "# Deploy steps\n\nChanged in another app.\n"
+        try? outside.write(to: root.appending(path: note), atomically: true, encoding: .utf8)
+        for _ in 0..<30 where await editor.evaluate("lattice.getText()") != outside { await wait(100) }
+        check("an outside edit reloads the open note", await editor.evaluate("lattice.getText()") == outside)
+
+        editor.saveDelay = .seconds(10)
+        _ = await editor.evaluate("lattice.insert('Mine.'); ''")
+        await wait(200)
+        try? "Theirs.".write(to: root.appending(path: note), atomically: true, encoding: .utf8)
+        for _ in 0..<30 where !exists("Lattice/deploy-steps (conflict).md") { await wait(100) }
+        check("an outside edit during typing keeps both versions",
+              disk("Lattice/deploy-steps (conflict).md") == "Theirs." && disk(note).hasSuffix("Mine."))
+        model.alert = nil
+        editor.saveDelay = .milliseconds(500)
     }
 
     private static func check(_ name: String, _ ok: Bool, _ detail: String = "") {

@@ -21,6 +21,13 @@ struct Prompts: ViewModifier {
             } message: { _ in
                 Text("The topic’s folder and everything in it go to the Trash.")
             }
+            .alert("“\(model.missingWikiLink ?? "")” doesn’t exist yet", isPresented: isPresent(\.missingWikiLink), presenting: model.missingWikiLink) { _ in
+                Button("Create Note") { model.createNoteForWikiLink() }
+                    .keyboardShortcut(.defaultAction)
+                Button("Cancel", role: .cancel) { model.missingWikiLink = nil }
+            } message: { _ in
+                Text("Create it in “\(model.currentTopicID ?? "")”?")
+            }
             .alert(model.alert?.title ?? "", isPresented: isPresent(\.alert), presenting: model.alert) { _ in
                 Button("OK") { model.alert = nil }
             } message: { alert in

@@ -133,6 +133,28 @@ public final class VaultStore {
         try reloadNotes(topic)
     }
 
+    /// Autosave: writes a note's text and updates its body here, without reading anything back.
+    public func saveNote(_ body: String, note: Note.ID, in topic: Topic.ID) throws {
+        try vault.writeNote(body, note: note, in: topic)
+        if let t = topics.firstIndex(where: { $0.id == topic }),
+           let n = topics[t].notes.firstIndex(where: { $0.id == note }) {
+            topics[t].notes[n].body = body
+        }
+    }
+
+    /// Writes another app's version of a note next to it as `<title> (conflict).md`.
+    @discardableResult
+    public func saveConflictCopy(_ body: String, of note: Note.ID, in topic: Topic.ID) throws -> Note.ID {
+        let title = (note as NSString).deletingPathExtension
+        let id = try vault.createNote(titled: "\(title) (conflict)", in: topic, body: body)
+        try reloadNotes(topic)
+        return id
+    }
+
+    public func saveAsset(_ data: Data, named name: String, in topic: Topic.ID) throws -> String {
+        try vault.writeAsset(data, named: name, in: topic)
+    }
+
     /// Moves a note to where `target` is now in `destination`, or to its end when
     /// `target` is nil. Returns the note's ID afterwards (" 2" on a name clash).
     @discardableResult

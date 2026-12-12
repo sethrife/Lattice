@@ -2,12 +2,13 @@
 
 A native macOS app (SwiftUI, macOS 26+) for work notes, links, and files, stored as plain files in a vault folder.
 Spec: `docs/superpowers/specs/2026-12-11-lattice-design.md`. Roadmap: `docs/superpowers/plans/2026-12-11-lattice-roadmap.md`.
-**Status:** M3 done: the app opens a real vault (`VaultStore` in LatticeKit; `AppModel` adds window state). Notes are still a read-only mock until M4. Snapshot and self-test runs use temp copies of `SampleVault/` (`APP_SAMPLE_VAULT`, set by the tools scripts); `APP_VAULT=<dir>` opens any folder without remembering it.
+**Status:** M4 built (editor typography awaiting the user's sign-off): real vault (`VaultStore`), CodeMirror note editor (`editor/` → `Resources/Editor`, hosted by `Notes/EditorController.swift`). Snapshot and self-test runs use temp copies of `SampleVault/` (`APP_SAMPLE_VAULT`, set by the tools scripts); `APP_VAULT=<dir>` opens any folder without remembering it.
 
 ## Layout
 
 - `Sources/Lattice/` the app. `App.swift` has the window and menus; `Models.swift` has `AppModel`.
 - `Sources/LatticeKit/` value types and logic with no SwiftUI. Tests in `Tests/LatticeKitTests/`.
+- `editor/` the note editor's JS source. After changing it: `cd editor && npm test && npm run build` (writes `Resources/Editor/editor.js`, committed).
 - `Package.swift` a Swift package. There is no Xcode project.
 - `build.sh` builds, signs, and installs `~/Applications/Lattice.app`. `scripts/release.sh` makes the release zip.
 - `Icon/AppIcon.icon` the app icon (Icon Composer). `tools/icon_review.sh` renders every look.

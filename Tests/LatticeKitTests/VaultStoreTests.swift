@@ -129,3 +129,19 @@ private func tileID(_ store: VaultStore, _ title: String, _ kind: BoardKind = .l
     #expect(store.topic("Lattice")?.links.tile(id: dev) != nil)
     #expect(try !store.applyExternalChanges([root.appending(path: ".lattice/state.json").path]))
 }
+
+@MainActor @Test func autosaveConflictCopiesAndAssets() throws {
+    let (store, root, _) = try sampleStore()
+    try store.saveNote("# Changed", note: "architecture.md", in: "Lattice")
+    #expect(try text(root, "Lattice/architecture.md") == "# Changed")
+    #expect(store.topic("Lattice")?.notes.first { $0.id == "architecture.md" }?.body == "# Changed")
+    let copy = try store.saveConflictCopy("# Theirs", of: "architecture.md", in: "Lattice")
+    #expect(copy == "architecture (conflict).md")
+    #expect(try text(root, "Lattice/architecture (conflict).md") == "# Theirs")
+    #expect(store.topic("Lattice")?.notes.last?.id == copy)
+    let first = try store.saveAsset(Data([1, 2]), named: "Pasted image.png", in: "Lattice")
+    let second = try store.saveAsset(Data([3]), named: "Pasted image.png", in: "Lattice")
+    #expect(first == "assets/Pasted image.png")
+    #expect(second == "assets/Pasted image 2.png")
+    #expect(store.topic("Lattice")?.notes.count == 3)
+}

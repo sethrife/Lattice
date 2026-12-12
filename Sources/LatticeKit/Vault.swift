@@ -216,6 +216,16 @@ public final class Vault {
         return trashed
     }
 
+    /// Saves an image pasted into a note as `<topic>/assets/<name>` (" 2", " 3"… on a clash)
+    /// and returns its path relative to the topic, for the note's Markdown.
+    public func writeAsset(_ data: Data, named name: String, in topic: Topic.ID) throws -> String {
+        let directory = topicURL(topic).appending(path: "assets", directoryHint: .isDirectory)
+        let ext = (name as NSString).pathExtension
+        let file = uniqueName(Self.sanitize((name as NSString).deletingPathExtension), extension: ext.isEmpty ? nil : ext, in: directory)
+        try write(data, to: directory.appending(path: file))
+        return "assets/\(file)"
+    }
+
     /// Moves a file inside a topic (like `files/runbook.pdf`) to the Trash; returns where it went.
     @discardableResult
     public func trashFile(_ relativePath: String, in topic: Topic.ID) throws -> URL? {

@@ -71,7 +71,13 @@ struct AlertMessage: Identifiable {
 final class AppModel {
     private(set) var store: VaultStore?
     var expanded: Set<Topic.ID> = []
-    var selection: SidebarSelection?
+    /// Choosing a note shows it in the editor; leaving it saves what was typed.
+    var selection: SidebarSelection? {
+        didSet {
+            guard selection != oldValue else { return }
+            if case .note(let topic, let note)? = selection { editor.show(topic, note) } else { editor.flush() }
+        }
+    }
     var recentlyDeleted: [DeletedTile] = []
     var isSearchPresented = false
     var searchQuery = ""
@@ -87,7 +93,10 @@ final class AppModel {
     var nameDraft = ""
     var topicToTrash: Topic.ID?
     var alert: AlertMessage?
+    /// A `[[wiki-link]]` to a note that doesn't exist; an alert offers to create it.
+    var missingWikiLink: String?
     let favicons = FaviconCache()
+    @ObservationIgnored let editor = EditorController()
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var sampleCopy: URL?
     /// Settings reopens on the last tab. Test and snapshot runs leave it alone.
@@ -102,6 +111,7 @@ final class AppModel {
 
     /// Opens the remembered vault. Test runs open their own copy of the sample vault instead.
     init() {
+        editor.model = self
         guard !Self.isTestRun else { return }
         if let path = ProcessInfo.processInfo.environment["APP_VAULT"], !path.isEmpty {
             openVault(URL(fileURLWithPath: path), remember: false)
@@ -152,11 +162,13 @@ final class AppModel {
     }
 
     func openVault(_ url: URL, remember: Bool = true) {
+        editor.close()
         do {
             // Test runs work on temp copies: deleting there must not fill the real Trash.
             let trash: Vault.Trash? = Self.isTestRun ? { url in try FileManager.default.removeItem(at: url); return nil } : nil
             let store = try VaultStore(vault: Vault(root: url, trash: trash))
             self.store = store
+            editor.vaultRoot = store.root
             watcher?.stop()
             watcher = FileWatcher(root: store.root) { [weak self] paths in
                 Task { @MainActor in self?.outsideChanges(paths) }
@@ -206,6 +218,7 @@ final class AppModel {
 
     /// Snapshot of the "can't find your vault" screen.
     func closeVault(missing path: String?) {
+        editor.close()
         watcher?.stop()
         watcher = nil
         store = nil
@@ -229,6 +242,8 @@ final class AppModel {
     private func outsideChanges(_ paths: [String]) {
         guard perform("reload the vault", { try $0.applyExternalChanges(paths) }) == true else { return }
         repairSelection()
+        editor.reconcile()
+        editor.sendTitles()
     }
 
     /// After a reload, rename, or delete: drop what no longer exists.
@@ -302,7 +317,9 @@ final class AppModel {
         case .newSection(let topic, let kind):
             perform("add the section") { try $0.addSection(name, kind: kind, in: topic) }
         case .renameTopic(let id):
+            editor.flush()
             guard let newID = perform("rename the topic", { try $0.renameTopic(id, to: name) }), newID != id else { return }
+            editor.retargetTopic(from: id, to: newID)
             if expanded.remove(id) != nil { expanded.insert(newID) }
             selection = switch selection {
             case .links(id)?: .links(newID)
@@ -312,23 +329,30 @@ final class AppModel {
             }
             repairSelection()
         case .renameNote(let topic, let id):
+            editor.flush()
             guard let newID = perform("rename the note", { try $0.renameNote(id, in: topic, to: name) }) else { return }
+            editor.retarget(from: (topic, id), to: (topic, newID))
             if selection == .note(topic, id) { selection = .note(topic, newID) }
         case .renameSection(let topic, let kind, let id):
             perform("rename the section") { try $0.renameSection(id, to: name, kind: kind, in: topic) }
         }
+        editor.sendTitles()
     }
 
     /// Topics go to the Trash only after the confirmation `topicToTrash` shows.
     func trashTopic(_ id: Topic.ID) {
         topicToTrash = nil
+        if editor.current?.topic == id { editor.close() }
         perform("move “\(id)” to the Trash") { try $0.trashTopic(id) }
         repairSelection()
+        editor.sendTitles()
     }
 
     func trashNote(_ id: Note.ID, in topic: Topic.ID) {
+        if let current = editor.current, current.topic == topic, current.note == id { editor.close() }
         perform("move the note to the Trash") { try $0.trashNote(id, in: topic) }
         repairSelection()
+        editor.sendTitles()
     }
 
     /// A drop on a topic's row: a topic takes its place; a note moves into it.
@@ -354,9 +378,54 @@ final class AppModel {
     }
 
     private func moveNote(_ note: Note.ID, from source: Topic.ID, to destination: Topic.ID, onto target: Note.ID?) {
+        editor.flush()
         guard let newID = perform("move the note", { try $0.moveNote(note, from: source, to: destination, onto: target) }) else { return }
+        editor.retarget(from: (source, note), to: (destination, newID))
         if selection == .note(source, note) { selection = .note(destination, newID) }
         if source != destination { setExpanded(destination, true) }
+    }
+
+    // MARK: - The note editor
+
+    /// Every note title in the vault, for wiki-links.
+    var noteTitles: [String] { topics.flatMap { $0.notes.map(\.title) } }
+
+    func saveNote(_ text: String, note: Note.ID, in topic: Topic.ID) {
+        perform("save “\((note as NSString).deletingPathExtension)”") { try $0.saveNote(text, note: note, in: topic) }
+    }
+
+    func saveAsset(_ data: Data, named name: String, in topic: Topic.ID) -> String? {
+        perform("save the image") { try $0.saveAsset(data, named: name, in: topic) }
+    }
+
+    /// Another app changed a note while it had unsaved typing: ours stays, theirs is saved next to it.
+    func keepBothVersions(ours: String, theirs: String, note: Note.ID, in topic: Topic.ID) {
+        guard let copy = perform("save the other version", { try $0.saveConflictCopy(theirs, of: note, in: topic) }) else { return }
+        saveNote(ours, note: note, in: topic)
+        editor.sendTitles()
+        let title = (note as NSString).deletingPathExtension
+        alert = AlertMessage(title: "“\(title)” changed in another app",
+                             message: "Your version is kept. The other version is saved as “\((copy as NSString).deletingPathExtension)”.")
+    }
+
+    /// Opens the note a `[[wiki-link]]` names, preferring the current topic. A missing note asks to be created.
+    func openWikiLink(_ title: String) {
+        let key = title.lowercased()
+        let matches = topics.flatMap { topic in topic.notes.filter { $0.title.lowercased() == key }.map { (topic.id, $0.id) } }
+        if let hit = matches.first(where: { $0.0 == currentTopicID }) ?? matches.first {
+            setExpanded(hit.0, true)
+            selection = .note(hit.0, hit.1)
+        } else {
+            missingWikiLink = title
+        }
+    }
+
+    func createNoteForWikiLink() {
+        guard let title = missingWikiLink, let topic = currentTopicID else { return }
+        missingWikiLink = nil
+        guard let id = perform("create “\(title)”", { try $0.createNote(titled: title, in: topic) }) else { return }
+        editor.sendTitles()
+        selection = .note(topic, id)
     }
 
     func showInFinder(_ url: URL) {

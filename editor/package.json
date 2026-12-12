@@ -1,0 +1,24 @@
+{
+  "name": "lattice-editor",
+  "private": true,
+  "type": "module",
+  "description": "The CodeMirror 6 note editor bundled into Lattice.app (Resources/Editor).",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --format=iife --minify --target=safari17 --outfile=../Resources/Editor/editor.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-markdown": "6.5.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/language-data": "6.5.2",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
+    "@lezer/highlight": "1.2.5"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

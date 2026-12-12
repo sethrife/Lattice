@@ -28,6 +28,8 @@ cp "$bin" "$app/Contents/MacOS/$name"
 sed -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" "$here/Info.plist.in" > "$app/Contents/Info.plist"
 [[ -f "$here/Resources/Assets.car" ]] || "$here/tools/make_icon.sh"
 cp -X "$here/Resources/Assets.car" "$here/Resources/AppIcon.icns" "$app/Contents/Resources/"
+# The note editor page, built from editor/ (cd editor && npm run build).
+cp -R "$here/Resources/Editor" "$app/Contents/Resources/"
 # SwiftPM resource bundles (the M4 editor ships as one).
 for bundle in "$products"/*.bundle(N); do cp -R "$bundle" "$app/Contents/Resources/"; done
 xattr -cr "$app"
