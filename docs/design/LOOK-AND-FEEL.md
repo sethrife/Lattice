@@ -39,7 +39,8 @@ Later milestones must match this. Changing anything here needs the user's OK.
 ## Work Mac check
 - 2026-12-12: 1.0.0 opens on the work Mac (macOS 26.7.3). Open Anyway asks for an administrator password there, so the Terminal step (`xattr -dr com.apple.quarantine`) is the way in; the install steps and release notes say so.
 - 2026-12-12: on the work Mac, 1.2.0's section line (10% separator) didn't show; 1.2.1 adds the fill and the 26% line.
-- Pending: 1.2.1 with real notes on the work Mac.
+- 2026-12-13: on the work Mac, 1.2.1's boxes show. 1.2.2 makes each box as wide as its tiles, at the user's request.
+- Pending: 1.2.2 with real notes on the work Mac.
 
 ## Approved screenshots
 `docs/design/approved/` — one light and one dark PNG per screen.

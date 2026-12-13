@@ -2,6 +2,10 @@
 
 Board sections are easier to see and to drop into.
 
+## 1.2.2
+
+- **Section boxes fit their tiles.** Each box is as wide as the tiles in it, not the whole window. An empty section's box is one tile wide. Dragging anywhere along a section's row still lights up its box.
+
 ## 1.2.1
 
 - **Section boxes show on every screen.** They now have a soft gray fill and a darker outline. In 1.2.0 the thin line could disappear on a standard (non-Retina) monitor.
@@ -13,7 +17,7 @@ Board sections are easier to see and to drop into.
 
 ## Installing or updating
 
-1. Quit Lattice if it's open. Unzip `Lattice-1.2.1.zip` and drag `Lattice.app` into your apps folder, like `~/Apps`, replacing the old one. Your notes live in your vault folder, so they're untouched.
+1. Quit Lattice if it's open. Unzip `Lattice-1.2.2.zip` and drag `Lattice.app` into your apps folder, like `~/Apps`, replacing the old one. Your notes live in your vault folder, so they're untouched.
 2. Double-click it. macOS says it can't verify Lattice, because the app isn't notarized by Apple. Click **Done**, not Move to Trash.
 3. Open **System Settings → Privacy & Security**, scroll down to "Lattice was blocked…", click **Open Anyway**, and confirm with your password.
 4. If there's no **Open Anyway** button, or it asks for an administrator password you don't have (usual on a work Mac), run this in Terminal, then double-click Lattice again:
