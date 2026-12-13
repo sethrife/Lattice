@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import LatticeKit
 
-/// A topic's Links or Files grid: sections of tiles that wrap to the window width, each in a box.
+/// A topic's Links or Files grid: sections of tiles that wrap to the window width,
+/// each in a box as wide as its tiles (one tile wide when empty).
 /// Drag a tile onto another to put it there, or onto a section to move it to the end;
 /// the section's box lights up while a drag is anywhere over it.
 struct TileBoardView: View {
@@ -58,7 +59,7 @@ struct TileBoardView: View {
                     Text(kind == .links ? "Drag links here" : "Drag files here")
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: TileMetrics.height(.small))
+                        .frame(minWidth: TileMetrics.width(board.defaultSize), minHeight: TileMetrics.height(.small))
                 } else {
                     FlowLayout(spacing: Space.md) {
                         ForEach(section.tiles) { tile in tileButton(tile, in: section) }
@@ -66,7 +67,6 @@ struct TileBoardView: View {
                 }
             }
             .padding(TileMetrics.sectionPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .background { shape.fill(isTargeted ? Palette.accent.opacity(TileMetrics.dropTintOpacity) : TileMetrics.sectionFill) }
             .overlay {
                 shape.strokeBorder(isTargeted ? Palette.accent : TileMetrics.sectionBorder,
